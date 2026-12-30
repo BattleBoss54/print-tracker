@@ -1,0 +1,56 @@
+/* smoke.cjs: opens the program, makes a product with an STL file and checks
+   that everything is really saved and drawn. Run with "npm test". */
+'use strict';
+const { _electron } = require('playwright-core');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'print-tracker-test-'));
+const library = path.join(temp, 'My Library');
+fs.mkdirSync(library);
+
+/* A pyramid as a small text STL. */
+const corners = [[0, 0, 0], [40, 0, 0], [40, 30, 0], [0, 30, 0], [20, 15, 25]];
+const faces = [[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
+const stl = 'solid p\n' + faces.map(f => 'facet normal 0 0 0\nouter loop\n' + f.map(i => 'vertex ' + corners[i].join(' ')).join('\n') + '\nendloop\nendfacet').join('\n') + '\nendsolid p\n';
+fs.writeFileSync(path.join(temp, 'pyramid.stl'), stl);
+
+(async () => {
+  const app = await _electron.launch({
+    args: [path.join(__dirname, '..'), '--user-data-dir=' + path.join(temp, 'data'), '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+  });
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, library);
+  await page.click('[data-act=choose]');
+  await page.click('[data-act=new]');
+  await page.fill('[name=name]', 'Test: pyramid?');
+  await page.setInputFiles('#modelInput', path.join(temp, 'pyramid.stl'));
+  await page.click('[data-pick]');
+  await page.keyboard.type('10101 refill');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('100');
+  await page.click('#productForm [type=submit]');
+  await page.waitForSelector('#viewer canvas');
+  await page.waitForFunction(() => document.querySelector('#modelSize').textContent.startsWith('40 × 30 × 25'));
+  for (let i = 0; i < 5; i++) await page.click('#live .plus');
+  await page.waitForFunction(() => !Library.hasUnsaved());
+
+  const folder = path.join(library, 'Test pyramid');
+  const saved = JSON.parse(fs.readFileSync(path.join(folder, 'product.json'), 'utf8'));
+  assert.equal(saved.history.length, 5);
+  assert.equal(saved.filaments[0].filamentId, 'bambu-10101-refill');
+  assert.ok(fs.statSync(path.join(folder, 'thumbnail.png')).size > 1000, 'thumbnail');
+  assert.match(await page.innerText('#live .sum'), /\$1\.90/);
+  assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'window is visible');
+  await page.click('[data-act=delete]');
+  await page.click('dialog .danger');
+  await page.waitForSelector('.empty');
+  assert.ok(!fs.existsSync(folder), 'deleted');
+  assert.deepEqual(errors, []);
+  await app.close();
+  console.log('Everything works on ' + process.platform);
+})().catch(error => { console.error(error); process.exit(1); });

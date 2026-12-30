@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print Tracker</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230f5fc2'/><path d='M4 11h8M5 8h6M6 5h4' stroke='white' stroke-width='2'/></svg>">
+  <link rel="stylesheet" href="css/style.css">
+
+  <!-- 3D viewer library (three.js), loaded from the internet only when a 3D model is shown.
+       To upgrade, change the version number in all three lines. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+      "three/STLLoader": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/loaders/STLLoader.js",
+      "three/OrbitControls": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/controls/OrbitControls.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">Print Tracker</a>
+    <nav id="nav" hidden>
+      <a href="#/" data-nav="list">Products</a>
+      <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
+      <a href="#/filaments" data-nav="filaments">Filaments</a>
+      <a href="#/settings" data-nav="settings">Settings</a>
+    </nav>
+    <div class="topbar-right" id="libraryInfo" hidden>
+      <span class="library-name" id="libraryName"></span>
+      <button class="btn small" id="refreshBtn" title="Read the Library folder again to pick up other people's changes">Refresh</button>
+    </div>
+  </header>
+
+  <!-- Every screen is drawn into this element by js/views.js -->
+  <main id="view"></main>
+
+  <dialog id="dialog"></dialog>
+  <div id="toasts" role="status" aria-live="polite"></div>
+  <input type="file" id="importInput" accept=".zip" hidden>
+
+  <!-- Plain scripts, not modules: browsers refuse to load local module files
+       when a page is opened by double-clicking. Order matters. -->
+  <script src="js/util.js"></script>
+  <script src="js/zip.js"></script>
+  <script src="js/library.js"></script>
+  <script src="js/catalog-default.js"></script>
+  <script src="js/catalog.js"></script>
+  <script src="js/costs.js"></script>
+  <script src="js/model-files.js"></script>
+  <script src="js/viewer.js"></script>
+  <script src="js/views.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

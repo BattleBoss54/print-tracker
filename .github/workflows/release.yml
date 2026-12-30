@@ -1,0 +1,58 @@
+# Builds the Windows installer and publishes it under "Releases" whenever the
+# version number in desktop/package.json is new. Installed programs look there
+# for updates.
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Prepare the screens
+        run: npm run web
+      - name: Try the program on Windows
+        run: npm test
+      - name: Is this version new?
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Build the installer
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Install it and start it
+        shell: pwsh
+        run: |
+          Start-Process -Wait "dist/Print-Tracker-Setup.exe" -ArgumentList "/S"
+          $exe = "$env:LOCALAPPDATA/Programs/print-tracker/Print Tracker.exe"
+          if (-not (Test-Path $exe)) { throw "Not installed" }
+          if (-not (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter "Print Tracker.lnk")) { throw "No desktop icon" }
+          Start-Process $exe
+          Start-Sleep 12
+          $p = Get-Process "Print Tracker" | Where-Object MainWindowTitle
+          if (-not $p) { throw "The window did not open" }
+          "Window open: $($p.MainWindowTitle)"
+          Stop-Process -Name "Print Tracker" -Force
+      - name: Publish
+        if: steps.version.outputs.new == 'true' && github.ref == 'refs/heads/main'
+        run: >
+          gh release create "v${{ steps.version.outputs.version }}"
+          dist/Print-Tracker-Setup.exe dist/Print-Tracker-Setup.exe.blockmap dist/latest.yml
+          --target "$GITHUB_SHA" --title "Print Tracker ${{ steps.version.outputs.version }}"
+          --notes "Run Print-Tracker-Setup.exe to install. Programs that are already installed update by themselves."

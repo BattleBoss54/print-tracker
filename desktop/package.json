@@ -1,0 +1,72 @@
+{
+  "name": "print-tracker",
+  "version": "1.1.0",
+  "description": "Tracks 3D-printed products, costs and counts",
+  "main": "main.js",
+  "scripts": {
+    "web": "node build-web.mjs",
+    "start": "npm run web && electron .",
+    "dist": "npm run web && electron-builder --win nsis --x64",
+    "test": "node test/smoke.cjs"
+  },
+  "author": "Print Tracker",
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "^26.18.0",
+    "occt-import-js": "^0.0.23",
+    "three": "^0.188.0",
+    "playwright-core": "1.63.0"
+  },
+  "productName": "Print Tracker",
+  "private": true,
+  "build": {
+    "appId": "com.printtracker.desktop",
+    "productName": "Print Tracker",
+    "asar": false,
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US"
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png",
+      "web/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false
+    },
+    "win": {
+      "icon": "icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Print Tracker",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Print-Tracker-Setup.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "BattleBoss54",
+        "repo": "print-tracker",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

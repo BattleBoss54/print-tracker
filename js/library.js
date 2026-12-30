@@ -1,0 +1,414 @@
+/* library.js: everything that reads or writes the Library folder.
+
+   Library/
+     settings.json            electricity, currency
+     filaments.json           filament catalogue: colours, weights, prices
+     Desk hook/               one folder per product
+       product.json           all details plus the history of finished items
+       desk-hook.stl          one or more 3D files (STL, 3MF, STEP)
+       thumbnail.png          picture made by the app
+
+   A loaded product looks like this:
+     { id, folder, dir, data, modelNames, thumbUrl, pending }
+   where `data` is the content of product.json. */
+'use strict';
+
+const PRODUCT_FILE = 'product.json';
+const SETTINGS_FILE = 'settings.json';
+const CATALOG_FILE = 'filaments.json';
+const THUMB_FILE = 'thumbnail.png';
+// File types copied out of an imported .zip. Anything else is left behind.
+const IMPORT_TYPES = /\.(stl|3mf|step|stp|gcode|png|jpe?g|txt|md|pdf)$/i;
+
+const DEFAULT_SETTINGS = {
+  currency: '$',
+  electricityPerHour: null,
+};
+
+const Library = {
+  root: null,         // handle of the Library folder
+  products: [],
+  settings: structuredClone(DEFAULT_SETTINGS),
+  problems: [],       // folders that could not be read
+  onChange: () => {}, // app.js sets this: called when a product was saved
+
+  /* ---------- Remembering the folder between visits (IndexedDB) ---------- */
+
+  async _db(mode, action) {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('print-tracker', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('handles');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('handles', mode);
+        const request = action(tx.objectStore('handles'));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  },
+  remember(handle) { return this._db('readwrite', store => store.put(handle, 'library')); },
+  remembered() { return this._db('readonly', store => store.get('library')); },
+
+  /* ---------- Opening ---------- */
+
+  /* Use the folder the user picked. Returns a note to show, or ''. */
+  async open(handle) {
+    let note = '';
+    if (await this._exists(handle, PRODUCT_FILE)) {
+      throw new Error(`"${handle.name}" is a single product. Pick the Library folder that contains it.`);
+    }
+    // Picked the app's own folder? Then use a "Library" folder inside it.
+    if (await this._exists(handle, 'index.html')) {
+      handle = await handle.getDirectoryHandle('Library', { create: true });
+      note = 'Using the "Library" folder inside the app folder.';
+    }
+    this.root = handle;
+    await this.reload();
+    return note;
+  },
+
+  async _exists(dir, fileName) {
+    try { await dir.getFileHandle(fileName); return true; }
+    catch (error) { if (error.name === 'NotFoundError') return false; throw error; }
+  },
+
+  /* Read the whole Library from disk. */
+  async reload() {
+    await this.flushAll();
+    const problems = [];
+    const products = [];
+
+    let settings = structuredClone(DEFAULT_SETTINGS);
+    let oldPrices = [];
+    try {
+      const raw = JSON.parse(await this._readText(this.root, SETTINGS_FILE));
+      settings = normalizeSettings(raw);
+      // The first version kept prices per kg in settings.json.
+      oldPrices = (Array.isArray(raw.filaments) ? raw.filaments : []).filter(f => f?.type && toNumber(f.pricePerKg) !== null)
+        .map(f => ({ line: f.type, color: f.color, price: f.pricePerKg, weightGrams: 1000, note: 'From your earlier settings' }));
+    } catch (error) {
+      if (error.name !== 'NotFoundError') problems.push(`${SETTINGS_FILE}: could not be read, so default settings are in use`);
+    }
+
+    try {
+      Catalog.use(JSON.parse(await this._readText(this.root, CATALOG_FILE)));
+    } catch (error) {
+      const start = { ...DEFAULT_CATALOG, filaments: [...DEFAULT_CATALOG.filaments, ...oldPrices] };
+      Catalog.use(start);
+      if (error.name !== 'NotFoundError') problems.push(`${CATALOG_FILE}: could not be read, so the standard catalogue is in use`);
+      // First time: put a copy in the Library so that it can be changed.
+      else await this._writeJson(this.root, CATALOG_FILE, { ...Catalog.about, filaments: Catalog.entries }).catch(() => {});
+    }
+
+    const folders = [];
+    for await (const entry of this.root.values()) {
+      if (entry.kind === 'directory' && !entry.name.startsWith('.')) folders.push(entry);
+    }
+    await Promise.all(folders.map(async dir => {
+      try {
+        products.push(await this._loadProduct(dir));
+      } catch (error) {
+        // A folder without product.json is simply not a product.
+        if (error.name !== 'NotFoundError') problems.push(`${dir.name}: ${error.message}`);
+      }
+    }));
+
+    // Two folders with the same id (someone copied a folder by hand in
+    // Explorer): give the second one an id of its own for this session.
+    const seen = new Set();
+    products.sort((a, b) => a.folder.localeCompare(b.folder));
+    for (const p of products) {
+      if (seen.has(p.id)) p.id = `${p.id}-${p.folder}`;
+      seen.add(p.id);
+    }
+
+    for (const old of this.products) if (old.thumbUrl) URL.revokeObjectURL(old.thumbUrl);
+    Object.assign(this, { products, settings, problems });
+  },
+
+  async _loadProduct(dir) {
+    const text = await this._readText(dir, PRODUCT_FILE);
+    let data;
+    try { data = normalizeProduct(JSON.parse(text)); }
+    catch { throw new Error(`${PRODUCT_FILE} is damaged`); }
+    const product = { id: data.id, folder: dir.name, dir, data, modelNames: [], thumbUrl: null, pending: [], saving: null };
+    await this._scanFiles(product);
+    return product;
+  },
+
+  /* List the 3D files and load the thumbnail. Files that someone copied into
+     the folder by hand are picked up here too. */
+  async _scanFiles(product) {
+    const models = [];
+    let thumb = null;
+    for await (const entry of product.dir.values()) {
+      if (entry.kind !== 'file') continue;
+      if (isModel(entry.name)) models.push(entry.name);
+      if (entry.name === THUMB_FILE) thumb = await entry.getFile();
+    }
+    // The first one is used for the thumbnail. STL opens fastest, STEP slowest.
+    const speed = name => MODEL_TYPES.findIndex(type => name.toLowerCase().endsWith(type));
+    product.modelNames = models.sort((a, b) => speed(a) - speed(b) || a.localeCompare(b));
+    if (product.thumbUrl) URL.revokeObjectURL(product.thumbUrl);
+    product.thumbUrl = thumb ? URL.createObjectURL(thumb) : null;
+  },
+
+  get(id) { return this.products.find(p => p.id === id); },
+
+  /* ---------- Reading and writing files ---------- */
+
+  async _readText(dir, name) {
+    return (await (await dir.getFileHandle(name)).getFile()).text();
+  },
+  async readFile(product, name) {
+    return (await product.dir.getFileHandle(name)).getFile();
+  },
+  /* The browser writes to a temporary file first and swaps it in on close(),
+     so a crash halfway cannot leave a half-written file. */
+  async _write(dir, name, content) {
+    const writer = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    try {
+      await writer.write(content);
+      await writer.close();
+    } catch (error) {
+      await writer.abort().catch(() => {});
+      throw error;
+    }
+  },
+  _writeJson(dir, name, value) { return this._write(dir, name, JSON.stringify(value, null, 2)); },
+
+  /* ---------- Changing a product ----------
+     change(product, edit): `edit` is a function that modifies product data.
+     It runs at once on the copy on screen, then again on a FRESH copy of
+     product.json before saving, so items another person logged in the
+     meantime are kept. Fast clicks are bundled into one save. */
+
+  change(product, edit) {
+    edit(product.data);
+    product.pending.push(edit);
+    product.saving ??= this._save(product).finally(() => { product.saving = null; });
+    return product.saving;
+  },
+
+  async _save(product) {
+    try {
+      while (product.pending.length) {
+        const edits = product.pending.slice();
+        let fresh;
+        try { fresh = normalizeProduct(JSON.parse(await this._readText(product.dir, PRODUCT_FILE))); }
+        catch (error) { throw new Error(`Could not read ${product.folder}/${PRODUCT_FILE} (${error.message})`); }
+        edits.forEach(edit => edit(fresh));
+        fresh.updatedAt = new Date().toISOString();
+        await this._writeJson(product.dir, PRODUCT_FILE, fresh);
+        product.pending.splice(0, edits.length);
+        // Clicks made while saving still have to show on screen.
+        product.data = structuredClone(fresh);
+        product.pending.forEach(edit => edit(product.data));
+      }
+      this.onChange(product);
+    } catch (error) {
+      // Nothing was saved: go back to what is really on disk.
+      product.pending = [];
+      try { product.data = normalizeProduct(JSON.parse(await this._readText(product.dir, PRODUCT_FILE))); } catch { /* unreadable too */ }
+      this.onChange(product);
+      throw error;
+    }
+  },
+
+  hasUnsaved() { return this.products.some(p => p.saving); },
+  async flushAll() { await Promise.allSettled(this.products.map(p => p.saving)); },
+
+  /* ---------- Finished items ---------- */
+
+  addDone(product, qty = 1, when = new Date()) {
+    const entry = { id: newId(), at: when.toISOString(), qty };
+    return this.change(product, data => {
+      data.history.push({ ...entry });
+      data.history.sort((a, b) => a.at.localeCompare(b.at));
+    });
+  },
+  /* The minus button takes back the most recent finished item. */
+  removeLastDone(product) {
+    const last = product.data.history.at(-1);
+    if (!last) return Promise.resolve();
+    return this.change(product, data => {
+      const entry = data.history.find(h => h.id === last.id);
+      if (entry && --entry.qty <= 0) data.history = data.history.filter(h => h !== entry);
+    });
+  },
+  removeEntry(product, entryId) {
+    return this.change(product, data => { data.history = data.history.filter(h => h.id !== entryId); });
+  },
+
+  /* ---------- Creating, files, deleting ---------- */
+
+  async _newFolder(name) {
+    const base = safeFileName(name);
+    for (let n = 1; ; n++) {
+      const folder = n === 1 ? base : `${base} (${n})`;
+      try { await this.root.getDirectoryHandle(folder); }
+      catch (error) {
+        if (error.name === 'NotFoundError') return this.root.getDirectoryHandle(folder, { create: true });
+        if (error.name !== 'TypeMismatchError') throw error; // a file has that name: try the next one
+      }
+    }
+  },
+
+  async create(data) {
+    data = normalizeProduct({ ...data, id: newId(), createdAt: new Date().toISOString() });
+    const dir = await this._newFolder(data.name);
+    await this._writeJson(dir, PRODUCT_FILE, data);
+    const product = await this._loadProduct(dir);
+    this.products.push(product);
+    return product;
+  },
+
+  /* files: [{ name, content }]. A file with an existing name is replaced. */
+  async saveFiles(product, files) {
+    for (const file of files) {
+      const dot = file.name.lastIndexOf('.');
+      const name = safeFileName(file.name.slice(0, dot), 'model') + file.name.slice(dot).toLowerCase();
+      await this._write(product.dir, name, file.content);
+    }
+    await this._scanFiles(product);
+  },
+  async deleteFile(product, name) {
+    await product.dir.removeEntry(name);
+    await this._scanFiles(product);
+  },
+  async deleteProduct(product) {
+    await product.saving?.catch(() => {});
+    await this.root.removeEntry(product.folder, { recursive: true });
+    if (product.thumbUrl) URL.revokeObjectURL(product.thumbUrl);
+    this.products = this.products.filter(p => p !== product);
+  },
+
+  async saveSettings(settings) {
+    settings = normalizeSettings(settings);
+    await this._writeJson(this.root, SETTINGS_FILE, settings);
+    this.settings = settings;
+  },
+
+  /* `edit` changes the list of entries. Works on a fresh copy of the file, so
+     changes by someone else are kept. */
+  async changeCatalog(edit) {
+    let fresh;
+    try { fresh = normalizeCatalog(JSON.parse(await this._readText(this.root, CATALOG_FILE))); }
+    catch (error) {
+      if (error.name !== 'NotFoundError') throw new Error(`${CATALOG_FILE} in the Library is damaged. Fix or remove it, then press Refresh.`);
+      fresh = normalizeCatalog(structuredClone(DEFAULT_CATALOG));
+    }
+    fresh.filaments = edit(fresh.filaments) ?? fresh.filaments;
+    await this._writeJson(this.root, CATALOG_FILE, fresh);
+    Catalog.use(fresh);
+  },
+
+  /* ---------- Export and import as .zip ---------- */
+
+  async exportZip(product) {
+    await product.saving;
+    const files = [];
+    for await (const entry of product.dir.values()) {
+      if (entry.kind !== 'file' || entry.name.endsWith('.crswap')) continue;
+      const data = new Uint8Array(await (await entry.getFile()).arrayBuffer());
+      files.push({ name: `${product.folder}/${entry.name}`, data });
+    }
+    return Zip.create(files);
+  },
+
+  /* Find the products inside a .zip (one product, or a whole zipped Library).
+     Returns [{ data, files: [{ name, content }], skipped: [names] }] */
+  async readZip(file) {
+    const entries = await Zip.read(file);
+    const found = [];
+    for (const entry of entries) {
+      const folder = entry.name.slice(0, entry.name.lastIndexOf('/') + 1);
+      if (entry.name !== folder + PRODUCT_FILE) continue;
+      const item = { data: normalizeProduct(JSON.parse(new TextDecoder().decode(entry.data))), files: [], skipped: [] };
+      for (const other of entries) {
+        const name = other.name.slice(folder.length);
+        if (other === entry || !other.name.startsWith(folder) || name.includes('/')) continue;
+        if (IMPORT_TYPES.test(name)) item.files.push({ name, content: other.data });
+        else item.skipped.push(name);
+      }
+      found.push(item);
+    }
+    if (!found.length) throw new Error('No product.json found in this .zip.');
+    return found;
+  },
+
+  async importProduct({ data, files }, keepHistory) {
+    const product = await this.create({ ...data, history: keepHistory ? data.history : [] });
+    await this.saveFiles(product, files);
+    return product;
+  },
+};
+
+/* ---------- Making sure loaded data has the right shape ----------
+   Files may be old, edited by hand or come from someone else, so every field
+   is checked here. To add a new field to products, add it here and to the
+   form in views.js. */
+
+function normalizeProduct(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('not a product');
+  const text = value => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const print = raw.print || {};
+  const list = value => (Array.isArray(value) ? value.filter(x => x && typeof x === 'object') : []);
+  // Version 1 had one filament per product: turn that into a list of one.
+  const filaments = Array.isArray(raw.filaments) ? list(raw.filaments)
+    : [{ type: print.filamentType, color: print.filamentColor, grams: raw.gramsPerItem }];
+  return {
+    app: 'print-tracker',
+    version: 2,
+    id: text(raw.id) || newId(),
+    name: text(raw.name).trim() || 'Unnamed product',
+    notes: text(raw.notes),
+    print: {
+      printer: text(print.printer),
+      layerHeight: text(print.layerHeight),
+      infill: text(print.infill),
+      supports: text(print.supports),
+      plate: text(print.plate),
+    },
+    // One line per filament. `filamentId` points to the catalogue; type, colour
+    // and hex are copied so the product still makes sense in another Library.
+    // `part` is optional; when it matches the name of a 3D file, that model
+    // is shown in this line's colour.
+    filaments: filaments.map(f => ({
+      part: text(f.part).trim(), filamentId: text(f.filamentId), type: text(f.type).trim(), color: text(f.color).trim(),
+      hex: (Array.isArray(f.hex) ? f.hex : []).map(text).filter(h => /^#[0-9a-f]{6}$/i.test(h)), grams: toNumber(f.grams) ?? 0,
+    })).filter(f => f.part || f.type || f.color || f.grams),
+    minutesPerItem: toNumber(raw.minutesPerItem) ?? 0,
+    // Extra parts: magnets, screws, paint, packaging...
+    materials: list(raw.materials).map(m => ({
+      name: text(m.name), costEach: toNumber(m.costEach) ?? 0, qty: toNumber(m.qty) ?? 0,
+    })),
+    materialCostOverride: toNumber(raw.materialCostOverride), // null = calculate it
+    // { retail: { price, qty }, kidsPack: { price, qty } }, see PRICE_OPTIONS in
+    // costs.js. A price of null = not sold that way. (`sellPrice` is the old name.)
+    prices: Object.fromEntries(PRICE_OPTIONS.map(({ key, pack }) => [key, {
+      price: toNumber(raw.prices ? raw.prices[key]?.price : key === 'retail' ? raw.sellPrice : null),
+      qty: pack ? Math.max(1, Math.floor(toNumber(raw.prices?.[key]?.qty) ?? 1)) : 1,
+    }])),
+    history: list(raw.history)
+      .filter(h => !Number.isNaN(Date.parse(h.at)) && Math.floor(h.qty) > 0)
+      .map(h => ({ id: text(h.id) || newId(), at: new Date(h.at).toISOString(), qty: Math.floor(h.qty) }))
+      .sort((a, b) => a.at.localeCompare(b.at)),
+    createdAt: text(raw.createdAt),
+    updatedAt: text(raw.updatedAt),
+  };
+}
+
+function normalizeSettings(raw) {
+  if (!raw || typeof raw !== 'object') throw new Error('not settings');
+  return {
+    currency: String(raw.currency ?? '$').slice(0, 5) || '$',
+    electricityPerHour: toNumber(raw.electricityPerHour),
+  };
+}
