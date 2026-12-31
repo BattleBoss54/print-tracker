@@ -23,7 +23,8 @@ fs.cpSync('node_modules/occt-import-js/dist', 'web/occt', { recursive: true });
 const worker = vm.runInNewContext(fs.readFileSync('web/js/model-files.js', 'utf8') + '\n;stepWorkerMain.toString()');
 fs.writeFileSync('web/occt/worker.js', `(${worker})('/occt/');\n`);
 fs.copyFileSync('node_modules/three/LICENSE', 'web/three/LICENSE');
-let html = fs.readFileSync('web/index.html', 'utf8');
+// Browsers see Windows line endings as plain ones, and so must the checksum below.
+let html = fs.readFileSync('web/index.html', 'utf8').replace(/\r\n/g, '\n');
 html = html.replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/three@[^"]*\//g, '/three/')
   .replace('  <script src="js/app.js">', '  <script src="js/desktop.js"></script>\n  <script src="js/app.js">');
 if (/https:/.test(html) || !html.includes('desktop.js')) throw new Error('index.html was not converted');
