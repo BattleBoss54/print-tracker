@@ -1,0 +1,50 @@
+# Checks automatic updates the way a user gets them: installs an old version on
+# Windows, waits until it has downloaded the newest release by itself, closes
+# it, and checks that the new version is installed. Start it by hand under
+# Actions > Update test > Run workflow.
+name: Update test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/update-test.yml']
+jobs:
+  update:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build a pretend old version, 1.0.0
+        run: |
+          npm run web
+          npx electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=1.0.0"
+      - name: Install it and let it update itself
+        run: |
+          $app = "$env:LOCALAPPDATA/Programs/print-tracker"
+          function Get-Installed { (Get-Content "$app/resources/app/package.json" -Raw | ConvertFrom-Json).version }
+          Start-Process -Wait "dist/Print-Tracker-Setup.exe" -ArgumentList "/S"
+          "Installed: $(Get-Installed)"
+          if ((Get-Installed) -ne "1.0.0") { throw "The old version was not installed" }
+
+          Start-Process "$app/Print Tracker.exe"
+          $ready = "$env:LOCALAPPDATA/print-tracker-updater/pending/update-info.json"
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $ready); $i++) { Start-Sleep 5 }
+          if (-not (Test-Path $ready)) { throw "No update was downloaded" }
+          Start-Sleep 5
+          "Downloaded an update by itself"
+
+          $window = Get-Process "Print Tracker" | Where-Object MainWindowTitle
+          $window.CloseMainWindow() | Out-Null
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep 3
+            if ((Test-Path "$app/resources/app/package.json") -and ((Get-Installed) -ne "1.0.0")) { break }
+          }
+          "Installed after closing: $(Get-Installed)"
+          if ((Get-Installed) -eq "1.0.0") { throw "The update was not installed" }
