@@ -28,7 +28,8 @@ const Views = {
     <section class="start">
       <h1>Please open this in Chrome or Edge</h1>
       <p>Layer List saves straight into a folder on your computer. This browser does not allow that.
-      Right-click <strong>index.html</strong>, choose <strong>Open with</strong>, and pick Google Chrome or Microsoft Edge.</p>
+      ${location.protocol === 'file:' ? 'Right-click <strong>index.html</strong>, choose <strong>Open with</strong>, and pick Google Chrome or Microsoft Edge.'
+        : 'Open this page in Google Chrome or Microsoft Edge, on a computer.'}</p>
     </section>`,
 
   start: (rememberedName) => `

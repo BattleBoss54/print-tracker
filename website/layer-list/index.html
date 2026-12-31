@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layer List: know what every 3D print costs and earns</title>
+<meta name="description" content="A free program for people who make and sell 3D prints. Count what you finish, see what it costs, track your filament, and sell at fairs.">
+<meta name="theme-color" content="#fff8ea">
+<link rel="canonical" href="https://pixelloom.ca/layer-list/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Layer List, free for makers">
+<meta property="og:description" content="Know what every 3D print costs you, and what it earns.">
+<meta property="og:image" content="https://pixelloom.ca/layer-list/assets/share.jpg">
+<meta property="og:url" content="https://pixelloom.ca/layer-list/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.png">
+<link rel="preload" href="assets/fredoka-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  @font-face { font-family: Fredoka; font-weight: 300 700; font-display: swap; src: url(assets/fredoka-latin.woff2) format("woff2"); }
+  @font-face { font-family: Nunito; font-weight: 200 1000; font-display: swap; src: url(assets/nunito-latin.woff2) format("woff2"); }
+
+  /* The colours of PixelLoom and of the program itself */
+  :root {
+    --page: #fff8ea; --surface: #fffdf8; --tan: #f5e8d0; --tan-dark: #dcc59c; --line: #ead9bb;
+    --ink: #4a342b; --muted: #75594c; --accent: #a0435a; --accent-dark: #7a2f43;
+    --green: #2f7a5c; --green-dark: #205842; --heart: #df7f92;
+    --display: Fredoka, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; color: var(--ink); font: 500 1.125rem/1.6 Nunito, "Segoe UI", sans-serif;
+    background: var(--page) 0 0 / 28px 28px;
+    background-image: linear-gradient(rgb(168 143 112 / .12) 1px, transparent 1px), linear-gradient(90deg, rgb(168 143 112 / .12) 1px, transparent 1px); }
+  h1, h2, h3, .brand, .big { font-family: var(--display); font-weight: 600; line-height: 1.12; text-wrap: balance; }
+  h1 { font-size: clamp(2.5rem, 5.4vw, 4.2rem); margin: 0 0 1.2rem; letter-spacing: -.01em; }
+  h2 { font-size: clamp(1.9rem, 3.6vw, 2.8rem); margin: 0 0 .8rem; }
+  h3 { font-size: 1.4rem; margin: 0 0 .5rem; }
+  p { margin: 0 0 1rem; max-width: 36rem; }
+  a { color: var(--accent); }
+  img, video { display: block; max-width: 100%; height: auto; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 1.4rem; }
+  .small { font-size: 1rem; color: var(--muted); }
+
+  header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 1.1rem; }
+  .brand { display: flex; align-items: center; gap: .6rem; font-size: 1.6rem; color: var(--ink); text-decoration: none; }
+  .brand svg { width: 1.5em; fill: none; stroke: var(--heart); stroke-width: 2.3; stroke-linecap: round; }
+
+  /* Buttons go down when pressed, like in the program. */
+  .btn { --low: var(--tan-dark); display: inline-flex; align-items: center; justify-content: center; min-height: 58px; padding: .6rem 1.7rem; border: 0; border-radius: 99px; background: var(--tan); color: var(--ink); box-shadow: 0 4px 0 var(--low); font: 800 1.12rem/1.2 Nunito, sans-serif; text-align: center; text-decoration: none; cursor: pointer; touch-action: manipulation; }
+  .btn:hover { background: #efdeba; }
+  .btn:active { translate: 0 3px; box-shadow: 0 1px 0 var(--low); }
+  .btn.main { --low: var(--accent-dark); background: var(--accent); color: #fff; }
+  .btn.main:hover { background: #8f394f; }
+  .buttons { display: flex; flex-wrap: wrap; gap: .9rem; margin: 1.7rem 0 1.1rem; }
+
+  /* ---------- Top ---------- */
+  .top { display: grid; grid-template-columns: 1.15fr .85fr; gap: 3.5rem; align-items: center; padding-block: 2.4rem 4.5rem; }
+  .top .lead { font-size: 1.28rem; line-height: 1.55; }
+
+  /* The counter to try: a card from the program */
+  .try { position: relative; max-width: 400px; width: 100%; justify-self: center; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 4px 0 var(--line), 0 24px 50px rgb(74 52 43 / .13); overflow: hidden; }
+  .plate { position: relative; height: 230px; display: grid; place-items: center; background: #fde2df; }
+  .plate img { height: 196px; width: auto; }
+  .stock { position: absolute; top: .8rem; right: .8rem; background: rgb(255 253 248 / .92); border-radius: 99px; padding: .1rem .8rem; font-size: 1rem; color: var(--muted); }
+  .stock b { color: var(--ink); }
+  .card-body { padding: 1rem 1.2rem 1.3rem; }
+  .card h2 { font-size: 1.5rem; margin: 0; }
+  .facts { display: grid; grid-template-columns: 70px 1fr 1fr; gap: 1rem; align-items: center; margin: .9rem 0 1.1rem; }
+  .facts span { display: block; font-size: .95rem; color: var(--muted); line-height: 1.3; }
+  .facts strong { font-weight: 800; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+  .facts .earn strong { color: var(--green); }
+  .low { display: inline-block; font-size: .85rem; font-weight: 700; color: #6b4a00; background: #fdeec0; border: 1px solid #e6c66f; border-radius: 6px; padding: 0 .4rem; }
+  .spool { display: grid; place-items: center; position: relative; aspect-ratio: 1; border-radius: 50%; background: #efe0c2; border: 3px solid var(--tan-dark); }
+  .spool i { display: block; aspect-ratio: 1; border-radius: 50%; background: #f5547c; border: 1px solid rgb(74 52 43 / .3); transition: width .25s ease-out; }
+  .spool::after { content: ""; position: absolute; width: 30%; aspect-ratio: 1; border-radius: 50%; background: var(--surface); border: 3px solid var(--tan-dark); }
+  .counter { display: grid; grid-template-columns: 72px 1fr 112px; align-items: center; text-align: center; }
+  .counter .big { font-size: 3.2rem; line-height: 1; display: block; }
+  .counter small { color: var(--muted); font-size: 1rem; }
+  .press { --low: var(--tan-dark); height: 72px; border: 0; border-radius: 20px; background: var(--tan); color: var(--ink); box-shadow: 0 5px 0 var(--low); font: 600 2.5rem/1 var(--display); cursor: pointer; touch-action: manipulation; }
+  .press.plus { --low: var(--green-dark); background: var(--green); color: #fff; }
+  .press:active:not(:disabled) { translate: 0 4px; box-shadow: 0 1px 0 var(--low); }
+  .press:disabled { opacity: .45; cursor: default; }
+  .hint { text-align: center; margin: 1.3rem auto 0; font-weight: 700; min-height: 3.2em; }
+
+  /* ---------- Video ---------- */
+  .film { padding-bottom: 5.5rem; }
+  .film video { width: 100%; aspect-ratio: 16 / 9; border-radius: 26px; background: #fff8ea; box-shadow: 0 5px 0 var(--line), 0 26px 60px rgb(74 52 43 / .16); }
+
+  /* ---------- A maker's day: each place has the tint of a toy ---------- */
+  .place { padding-block: 5rem; }
+  .printer { background: #fde2df; }
+  .desk { background: #e6e0f3; }
+  .fair { background: #fdf0c4; }
+  .shot { border-radius: 18px; border: 1px solid rgb(74 52 43 / .12); box-shadow: 0 18px 44px rgb(74 52 43 / .17); background: var(--page); }
+  .side { display: grid; grid-template-columns: .8fr 1.2fr; gap: 3.2rem; align-items: center; }
+  .pair { display: grid; grid-template-columns: 1.42fr 1fr; gap: 1.4rem; align-items: start; margin-top: 2.2rem; }
+  .twotext { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 3rem; }
+  .stall { position: relative; margin: 2.4rem 0 0; padding-bottom: 3.5rem; }
+  .stall .shot:first-child { width: 86%; }
+  .stall .code { position: absolute; right: 0; bottom: 0; width: 27%; border-radius: 22px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem 2.6rem; margin-top: 2.6rem; }
+  .steps p { margin: 0; }
+  .result { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 2.8rem 0 0; }
+  .result div { background: var(--surface); border-radius: 20px; padding: 1.1rem 1.4rem; box-shadow: 0 3px 0 #ecd894; }
+  .result dt { color: var(--muted); }
+  .result dd { margin: 0; font-size: 1rem; color: var(--muted); }
+  .result .big { display: block; font-size: 2.5rem; color: var(--ink); }
+  .result .won { color: var(--green); }
+  .phone { display: none; }
+
+  /* ---------- Get it ---------- */
+  .get { padding-block: 5.5rem 4rem; }
+  .ways { display: grid; grid-template-columns: 1.15fr .85fr; gap: 1.6rem; margin-top: 2rem; align-items: start; }
+  .way { background: var(--surface); border: 1px solid var(--line); border-radius: 24px; box-shadow: 0 4px 0 var(--line); padding: 1.8rem 2rem; }
+  .way .btn { margin: .4rem 0 1.2rem; }
+  .warning { background: var(--tan); border-radius: 18px; padding: 1.2rem 1.4rem; margin-top: 1.2rem; }
+  .warning ol { margin: .3rem 0 1rem; padding-left: 1.4rem; }
+  .warning p:last-child { margin: 0; }
+  .questions { padding-bottom: 5rem; }
+  details { border-top: 1px solid var(--tan-dark); max-width: 50rem; }
+  details:last-child { border-bottom: 1px solid var(--tan-dark); }
+  summary { font: 600 1.25rem/1.4 var(--display); padding: 1rem 0; cursor: pointer; }
+  details p { padding-bottom: .4rem; max-width: 44rem; }
+  footer { background: var(--ink); color: #f5e8d0; padding: 2.4rem 0; font-size: 1rem; }
+  footer a { color: #ffd9df; }
+  footer p { max-width: 46rem; margin: 0 0 .5rem; }
+
+  @media (max-width: 900px) {
+    .top, .side, .ways { grid-template-columns: 1fr; }
+    .top { gap: 2.6rem; padding-block: 1.4rem 3.6rem; }
+    .place { padding-block: 3.6rem; }
+    .side { gap: 1.6rem; }
+    .steps { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .phone { display: block; }
+    .result { grid-template-columns: 1fr; }
+    .result div { padding: .8rem 1.2rem; }
+    .pair, .twotext { grid-template-columns: 1fr; }
+    .stall { padding: 0; }
+    .stall .shot:first-child { width: 100%; }
+    .stall .code { position: static; width: 78%; margin: 1.2rem auto 0; }
+    .buttons .btn, .way .btn { width: 100%; }
+    .way { padding: 1.4rem 1.3rem; }
+    .film video { border-radius: 16px; }
+    .brand { font-size: 1.35rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .spool i { transition: none; } }
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <a class="brand" href="#top"><svg viewBox="0 0 24 25" aria-hidden="true"><path d="M5.3 3.5H8M16 3.5h2.7M3.2 6.5h7.3M13.5 6.5h7.3M2.5 9.5h19M3.3 12.5h17.4M5.6 15.5h12.8M8.6 18.5h6.8M11.6 21.5h.8"/></svg>Layer List</a>
+  <span class="small">from <a href="https://pixelloom.ca/">PixelLoom</a></span>
+</div></header>
+
+<main id="top">
+
+  <section class="wrap top">
+    <div>
+      <h1>Know what every print costs, and what it earns.</h1>
+      <p class="lead">Layer List is a free program for people who make and sell 3D prints. It counts what you finish, how much filament is left, and what you really made at the market.</p>
+      <div class="buttons">
+        <a class="btn main" href="https://github.com/BattleBoss54/print-tracker/releases/latest/download/Layer-List-Setup.exe">Download for Windows</a>
+        <a class="btn" href="app/">Use it in your browser</a>
+      </div>
+      <p class="small">Free, no account. For Windows 10 and 11, about 116 MB. Windows may show a warning the first time: <a href="#get">here is what to do</a>.</p>
+      <p class="phone"><b>On your phone?</b> Layer List needs a computer, so save this page for later. You can already try the counter here.</p>
+    </div>
+
+    <div class="try">
+      <div class="card" role="group" aria-label="Try the counter">
+        <div class="plate"><img src="assets/pocket-octopus.webp" width="526" height="402" alt="A pink 3D printed octopus with curling arms"><span class="stock"><b id="stock">12</b> in stock</span></div>
+        <div class="card-body">
+          <h2>Pocket octopus</h2>
+          <div class="facts">
+            <div class="spool" aria-hidden="true"><i id="spool"></i></div>
+            <div><span>Hot Pink left</span><strong id="left">340 g</strong> <em class="low" id="low" hidden>low</em></div>
+            <div class="earn"><span>Profit when sold</span><strong id="earn">$160.56</strong></div>
+          </div>
+          <div class="counter">
+            <button class="press" id="minus" aria-label="Take one back">−</button>
+            <div><span class="big" id="done">12</span><small>Done</small></div>
+            <button class="press plus" id="plus" aria-label="One more finished">+</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint" id="hint" role="status">An octopus just came off the printer. Press +</p>
+    </div>
+  </section>
+
+  <section class="wrap film">
+    <h2>See it in 44 seconds</h2>
+    <p>With music. The screens are the real program, the shop is made up.</p>
+    <video controls playsinline preload="none" poster="assets/poster.webp" width="1280" height="720" aria-label="Layer List in 44 seconds"><source src="assets/layer-list.mp4" type="video/mp4"></video>
+  </section>
+
+  <section class="place printer"><div class="wrap side">
+    <div>
+      <h2>At the printer</h2>
+      <p>Press + when one comes off the plate. Your stock goes up, and the filament it used comes off your rolls.</p>
+      <p>When a colour runs low you get a warning, so you can order before you run out. Failed print? Take that off too.</p>
+    </div>
+    <img class="shot" src="assets/rolls.webp" width="1500" height="730" loading="lazy" alt="Four filament rolls drawn as spools, with the grams left on each. Purple is marked as running low.">
+  </div></section>
+
+  <section class="place desk"><div class="wrap">
+    <h2>At your desk</h2>
+    <div class="twotext">
+      <p>See what one really costs: filament, magnets, keyrings, packaging and electricity. Then set your price and see the profit. Bambu Lab's PLA colours are built in with prices, and you can add any other brand.</p>
+      <p>Open your STL, 3MF and STEP files, turn them around, and colour every part in the filaments you use. Sell a toy in five colours? Each colour is counted on its own.</p>
+    </div>
+    <div class="pair">
+      <img class="shot" src="assets/colours.webp" width="1400" height="1068" loading="lazy" alt="The octopus in 3D. Its head has just been coloured in Sakura Pink.">
+      <img class="shot" src="assets/cost.webp" width="976" height="1110" loading="lazy" alt="A list of costs for one octopus: 1.62 dollars to make, sold for 15 dollars, 13.38 dollars profit.">
+    </div>
+  </div></section>
+
+  <section class="place fair"><div class="wrap">
+    <h2>At the fair</h2>
+    <p>Pack, sell, and find out if the day was worth it.</p>
+    <div class="stall">
+      <img class="shot" src="assets/sell.webp" width="1800" height="1019" loading="lazy" alt="The Sell screen: toys with big price buttons, and a sale of two toys for 32 dollars.">
+      <img class="shot code" src="assets/paypal.webp" width="760" height="1071" loading="lazy" alt="A pop-up with a code to scan, to pay 32 dollars with PayPal.">
+    </div>
+    <div class="steps">
+      <div><h3>Before</h3><p>Make a packing list. It tells you what you still have to print, and how long that takes.</p></div>
+      <div><h3>At your table</h3><p>Tap a price, and it adds up the total and the change. With your own PayPal.Me link, customers scan a code for the exact amount.</p></div>
+      <div><h3>After</h3><p>See your profit after the booth fee, and per hour. Compare your fairs, and go back to the good ones.</p></div>
+    </div>
+    <dl class="result" aria-label="Example of a fair">
+      <div><dt>Income</dt><dd><span class="big">$265.00</span>21 toys sold</dd></div>
+      <div><dt>Booth and other</dt><dd><span class="big">$55.00</span>Plus what the toys cost to make</dd></div>
+      <div><dt>Profit</dt><dd><span class="big won">$187.51</span>$31.25 an hour</dd></div>
+    </dl>
+    <p class="small" style="margin-top: 1rem">An example, with made-up sales.</p>
+  </div></section>
+
+  <section class="wrap get" id="get">
+    <h2>Get Layer List</h2>
+    <p>Two ways, both free. They use the same kind of folder on your computer, so you can switch whenever you like.</p>
+    <div class="ways">
+      <div class="way">
+        <h3>The Windows program</h3>
+        <p>For Windows 10 and 11. It works without internet, and updates itself.</p>
+        <a class="btn main" href="https://github.com/BattleBoss54/print-tracker/releases/latest/download/Layer-List-Setup.exe">Download for Windows</a>
+        <div class="warning">
+          <h3>If Windows shows a warning</h3>
+          <p>Layer List is new, and it isn't signed with a paid certificate yet. So Windows doesn't know who made it, and may say <b>Windows protected your PC</b>.</p>
+          <ol><li>Choose <b>More info</b>.</li><li>Choose <b>Run anyway</b>.</li></ol>
+          <p>Some Windows 11 computers use Smart App Control, which blocks the program and has no Run anyway button. Please don't turn your protection off for us. Use Layer List in your browser instead.</p>
+        </div>
+      </div>
+      <div class="way">
+        <h3>In your browser</h3>
+        <p>Nothing to install. For Chrome or Edge on a Windows computer or a Mac, not on a phone.</p>
+        <a class="btn" href="app/">Use it in your browser</a>
+        <p>Make a new, empty folder first, and choose it when Layer List asks. The browser then asks if the page may save there. Everything you add is kept in that folder.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap questions">
+    <h2>Good to know</h2>
+    <details><summary>Is it really free?</summary><p>Yes. No account, no ads, and no limit on how many products you add.</p></details>
+    <details><summary>Where are my products and sales kept?</summary><p>In a folder on your own computer. Nothing you fill in is sent to us. The Windows program only goes online to look for a new version.</p></details>
+    <details><summary>Do I need a Bambu Lab printer?</summary><p>No, any printer is fine. Bambu Lab's PLA colours are built in to save you typing. Other filaments you add yourself, once.</p></details>
+    <details><summary>Does it take payments?</summary><p>No. It shows a code for your own PayPal.Me link, and the money goes straight to you. Always check in PayPal that it has arrived, because Layer List can't see that.</p></details>
+    <details><summary>Can two of us use it?</summary><p>Yes. Put the folder somewhere you share, like Google Drive for desktop, and open it on both computers.</p></details>
+    <details><summary>I don't know where to start.</summary><p>Choose <b>Try it with example toys</b> when it opens. You get three toys to play with, and a short guide that shows you around. One button removes them again.</p></details>
+  </section>
+</main>
+
+<footer><div class="wrap">
+  <p>Layer List is made by <a href="https://pixelloom.ca/">PixelLoom</a>. Do you like beads too? Turn any picture into a <a href="https://pixelloom.ca/">fuse bead pattern</a>.</p>
+  <p>Not connected with Bambu Lab or PayPal. Those names belong to their owners.</p>
+</div></footer>
+
+<script>
+/* The counter to try. The numbers are those of the octopus in the program. */
+(() => {
+  const $ = id => document.getElementById(id);
+  const GRAMS = 34, FULL = 1000, PROFIT = 13.38, LOW = 200;
+  let done = 12, left = 340;
+  function draw(hint) {
+    $('done').textContent = $('stock').textContent = done;
+    $('left').textContent = left + ' g';
+    $('earn').textContent = '$' + (done * PROFIT).toFixed(2);
+    $('low').hidden = left >= LOW;
+    // The same area for every gram, as on a real spool.
+    $('spool').style.width = Math.sqrt(1600 + (left / FULL) * (8464 - 1600)) + '%';
+    $('minus').disabled = done === 0;
+    if (hint) $('hint').textContent = hint;
+  }
+  $('plus').addEventListener('click', () => {
+    if (left < GRAMS) { left += FULL; draw('A new roll is on. Nice and full.'); return; }
+    done++;
+    left -= GRAMS;
+    draw(left < GRAMS ? 'The roll is empty. Press + to put a new one on.'
+      : left < LOW ? 'Hot Pink is running low. Layer List warns you in time.'
+      : 'One more in stock, 34 g off your roll.');
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('done').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }, { transform: 'scale(1)' }], 220);
+  });
+  $('minus').addEventListener('click', () => {
+    if (!done) return;
+    done--;
+    left = Math.min(FULL, left + GRAMS);
+    draw('Counted one too many? It goes back on the roll.');
+  });
+  draw();
+})();
+</script>
+</body>
+</html>
