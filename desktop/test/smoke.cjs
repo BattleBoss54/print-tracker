@@ -17,11 +17,14 @@ const faces = [[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]
 const stl = 'solid p\n' + faces.map(f => 'facet normal 0 0 0\nouter loop\n' + f.map(i => 'vertex ' + corners[i].join(' ')).join('\n') + '\nendloop\nendfacet').join('\n') + '\nendsolid p\n';
 fs.writeFileSync(path.join(temp, 'pyramid.stl'), stl);
 
+let page;
+const said = []; // everything the program wrote to its console
 (async () => {
   const app = await _electron.launch({
     args: [path.join(__dirname, '..'), '--user-data-dir=' + path.join(temp, 'data'), '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
   });
-  const page = await app.firstWindow();
+  page = await app.firstWindow();
+  page.on('console', m => said.push(`${m.type()}: ${m.text()}`));
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, library);
@@ -53,4 +56,9 @@ fs.writeFileSync(path.join(temp, 'pyramid.stl'), stl);
   assert.deepEqual(errors, []);
   await app.close();
   console.log('Everything works on ' + process.platform);
-})().catch(error => { console.error(error); process.exit(1); });
+})().catch(async error => {
+  console.error(error);
+  console.error('Console:\n' + said.join('\n'));
+  console.error('On screen:\n' + await page?.innerText('body').catch(String));
+  process.exit(1);
+});
