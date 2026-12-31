@@ -162,7 +162,8 @@ const Views = {
             <span id="modelSize" class="muted"></span>
             <button class="btn small" data-act="resetView">Reset view</button>
             <button class="btn small" data-act="snapshot">Use this view as thumbnail</button>
-          </div>` : ''}
+          </div>
+          <div id="paint" class="paint"></div>` : ''}
         </section>
         <section class="panel" id="live">${this.detailLive(product)}</section>
         <section class="panel">
@@ -171,6 +172,30 @@ const Views = {
           ${data.notes ? `<h3>Notes</h3><p class="notes">${esc(data.notes)}</p>` : ''}
         </section>
         <section class="panel" id="history">${this.history(product)}</section>
+      </div>`;
+  },
+
+  /* Choose which part of the 3D file is made of which filament.
+     parts: [{ key, name, line, chosen }], brush: id of the filament in hand. */
+  paint(product, parts, brush) {
+    const { filaments } = product.data;
+    if (!filaments.length) return '<p class="muted">To colour the parts, choose Edit and add the filaments this product uses.</p>';
+    const inHand = filaments.find(f => f.id === brush);
+    const name = f => (f.part ? f.part + ': ' : '') + filamentName(f);
+    return `
+      <h2>Colour the parts</h2>
+      <p class="muted" id="paintHelp">${inHand ? `Now click every part made of <strong>${esc(name(inHand))}</strong>, in the model or in the list.`
+        : `Choose a filament, then click the parts made of it.${filaments.length === 1 ? ' Choose Edit to add more filaments to this product.' : ''}`}</p>
+      <div class="brushes" role="group" aria-label="Filament">
+        ${filaments.map(f => `<button class="btn brush ${f.id === brush ? 'on' : ''}" data-act="brush" data-line="${esc(f.id)}" aria-pressed="${f.id === brush}">${this.lineSwatch(f)}${esc(name(f))}</button>`).join('')}
+      </div>
+      <ul class="part-list">
+        ${parts.map(p => `<li><button data-act="paintPart" data-key="${esc(p.key)}">${p.line ? this.lineSwatch(p.line) : swatch([])}<span>${esc(p.name)}</span>
+          <small>${p.line ? esc(filamentName(p.line)) : ''}${p.chosen ? '' : ' (automatic)'}</small></button></li>`).join('')}
+      </ul>
+      <div class="paint-actions">
+        ${inHand ? `<button class="btn small" data-act="paintAll">Use it for all parts</button><button class="btn small" data-act="brush">Done</button>` : ''}
+        ${parts.some(p => p.chosen) ? '<button class="btn small" data-act="paintReset">Back to automatic</button>' : ''}
       </div>`;
   },
 
@@ -313,11 +338,11 @@ const Views = {
   },
 
   /* One filament of the product. The box is a searchable list: see catalog.js. */
-  filamentLine(f = { part: '', type: '', color: '', hex: [], grams: '' }) {
+  filamentLine(f = { id: newId(), part: '', type: '', color: '', hex: [], grams: '' }) {
     const entry = f.type || f.color ? Catalog.find(f) : null;
     const label = entry ? Catalog.label(entry) : f.type || f.color ? `${filamentName(f)} (not in the catalogue)` : '';
     return `
-    <tr data-old="${esc(JSON.stringify({ type: f.type, color: f.color, hex: f.hex }))}">
+    <tr data-line="${esc(f.id)}" data-old="${esc(JSON.stringify({ type: f.type, color: f.color, hex: f.hex }))}">
       <td><input data-l="part" aria-label="Part" value="${esc(f.part)}" list="partList" autocomplete="off"></td>
       <td class="pick-cell"><span>${label ? this.lineSwatch(f) : swatch([])}</span>
         <input data-pick aria-label="Filament" role="combobox" aria-controls="pickerList" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false"

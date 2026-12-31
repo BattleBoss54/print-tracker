@@ -39,6 +39,8 @@ const said = []; // everything the program wrote to its console
   await page.click('#productForm [type=submit]');
   await page.waitForSelector('#viewer canvas');
   await page.waitForFunction(() => document.querySelector('#modelSize').textContent.startsWith('40 × 30 × 25'));
+  await page.click('.brush');
+  await page.click('.part-list button');
   for (let i = 0; i < 5; i++) await page.click('#live .plus');
   await page.waitForFunction(() => !Library.hasUnsaved());
 
@@ -46,6 +48,7 @@ const said = []; // everything the program wrote to its console
   const saved = JSON.parse(fs.readFileSync(path.join(folder, 'product.json'), 'utf8'));
   assert.equal(saved.history.length, 5);
   assert.equal(saved.filaments[0].filamentId, 'bambu-10101-refill');
+  assert.deepEqual(saved.partColors, [{ file: 'pyramid.stl', part: 'all', line: saved.filaments[0].id }]);
   assert.ok(fs.statSync(path.join(folder, 'thumbnail.png')).size > 1000, 'thumbnail');
   assert.match(await page.innerText('#live .sum'), /\$1\.90/);
   assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'window is visible');

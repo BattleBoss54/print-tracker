@@ -141,14 +141,26 @@ window.addEventListener('beforeunload', event => {
 
 /* ==================== 3D model and thumbnails ==================== */
 
-/* The colour to show a 3D file in: from the filament line whose part has the same
-   name as the file, otherwise from the first line. */
-function modelColor(data, fileName) {
+/* The filament line that a part of a 3D file is made of:
+   1. what the user chose, 2. the line whose part name is the name of this part,
+   3. or the name of the file, 4. the filament number from Bambu Studio,
+   5. the first line. Returns { line, chosen }. */
+function partLine(data, fileName, part) {
   const plain = text => modelStem(text).toLowerCase().trim();
-  const line = data.filaments.find(f => f.part && plain(f.part) === plain(fileName)) ?? data.filaments[0];
-  if (!line) return '';
-  return Catalog.find(line)?.hex[0] ?? line.hex[0] ?? line.color;
+  const named = name => name && data.filaments.find(f => f.part && plain(f.part) === plain(name));
+  const choice = data.partColors.find(c => c.file === fileName && c.part === part.key);
+  const chosen = choice && data.filaments.find(f => f.id === choice.line);
+  return {
+    chosen: Boolean(chosen),
+    line: chosen ?? named(part.name) ?? named(fileName) ?? data.filaments[(part.filament ?? 1) - 1] ?? data.filaments[0],
+  };
 }
+
+/* Returns the function that tells the viewer the colour of each part. */
+const partColor = (data, fileName) => part => {
+  const { line } = partLine(data, fileName, part);
+  return line ? Catalog.find(line)?.hex[0] ?? line.hex[0] ?? line.color : '';
+};
 
 async function showModel(product, name = product.modelNames[0]) {
   if (!name) return;
@@ -156,12 +168,17 @@ async function showModel(product, name = product.modelNames[0]) {
   viewer?.destroy();
   viewer = null;
   $('#modelSize').textContent = '';
+  $('#paint').innerHTML = '';
+  brush = null;
   box.innerHTML = `<p class="muted">Loading ${esc(name)}…${/\.(step|stp)$/i.test(name) ? ' STEP files can take a while.' : ''}</p>`;
   try {
-    const opened = await Viewer.open(box, await Library.readFile(product, name), modelColor(product.data, name));
+    const opened = await Viewer.open(box, await Library.readFile(product, name),
+      partColor(product.data, name), part => paintPart(Library.get(current.id), part.key));
     // The user may have moved on while the model was loading.
     if (!box.isConnected || $('#modelSelect')?.value !== name) { opened.destroy(); return; }
     viewer = opened;
+    viewer.file = name;
+    drawPaint(product);
     $('#modelSize').textContent = ['x', 'y', 'z'].map(axis => +viewer.size[axis].toFixed(1)).join(' × ') + ' mm';
   } catch (error) {
     console.error(error);
@@ -170,10 +187,60 @@ async function showModel(product, name = product.modelNames[0]) {
 }
 
 async function makeThumbnail(product) {
-  const name = product.modelNames[0];
+  const { thumbView } = product.data;
+  const angle = thumbView && product.modelNames.includes(thumbView.file) ? thumbView : null;
+  const name = angle?.file ?? product.modelNames[0];
   if (!name) return;
-  const picture = await Viewer.thumbnail(await Library.readFile(product, name), modelColor(product.data, name));
+  const picture = await Viewer.thumbnail(await Library.readFile(product, name), partColor(product.data, name), angle);
   await Library.saveFiles(product, [{ name: THUMB_FILE, content: picture }]);
+}
+
+/* ==================== Colouring the parts ==================== */
+
+let brush = null;          // id of the filament line in hand, or null
+let thumbTimer = null;
+
+function drawPaint(product) {
+  const list = $('.part-list')?.scrollTop ?? 0;
+  const parts = viewer.parts.map(part => ({ ...part, ...partLine(product.data, viewer.file, part) }));
+  $('#paint').innerHTML = Views.paint(product, parts, brush);
+  if ($('.part-list')) $('.part-list').scrollTop = list;
+  $('#viewer').classList.toggle('painting', Boolean(brush));
+}
+
+/* Give parts the filament in hand. Without one, only point the part out. */
+function paintPart(product, key) {
+  if (!viewer || !product) return;
+  if (!brush) {
+    viewer.highlight(key);
+    const button = $$('[data-act=paintPart]').find(b => b.dataset.key === key);
+    $$('[data-act=paintPart]').forEach(b => b.classList.toggle('on', b === button));
+    if (button) $('.part-list').scrollTop = button.offsetTop - 60;
+    return;
+  }
+  attempt(() => setPartColors(product, [key], brush));
+}
+
+/* line: id of a filament line, or null to go back to automatic. */
+async function setPartColors(product, keys, line) {
+  const { file } = viewer;
+  const saved = Library.change(product, data => {
+    data.partColors = data.partColors.filter(c => c.file !== file || !keys.includes(c.part));
+    if (line) data.partColors.push(...keys.map(part => ({ file, part, line })));
+  });
+  viewer.highlight(null);
+  viewer.paint(partColor(product.data, file));
+  drawPaint(product);
+  $$('[data-act=paintPart]').find(b => b.dataset.key === keys[0])?.focus({ preventScroll: true });
+  await saved;
+  // The picture on the card follows, once the clicking has stopped.
+  if (file !== (product.data.thumbView?.file ?? product.modelNames[0])) return;
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => attempt(async () => {
+    if (!Library.products.includes(product)) return;
+    await makeThumbnail(product);
+    refreshProduct(product);
+  }), 1200);
 }
 
 /* 3D files that were copied into the Library by hand get a picture too. */
@@ -212,7 +279,7 @@ function readForm() {
       const entry = Catalog.get($('[data-pick]', row).dataset.id);
       // Not in the catalogue: keep what the product already said.
       const { type, color, hex } = entry ? { type: entry.line, color: entry.color, hex: entry.hex } : JSON.parse(row.dataset.old);
-      return { part: cell('part'), filamentId: entry?.id ?? '', type, color, hex, grams: toNumber(cell('grams')) ?? 0 };
+      return { id: row.dataset.line, part: cell('part'), filamentId: entry?.id ?? '', type, color, hex, grams: toNumber(cell('grams')) ?? 0 };
     }).filter(f => f.part || f.type || f.color || f.grams),
     minutesPerItem: (toNumber(value('hours')) ?? 0) * 60 + (toNumber(value('minutes')) ?? 0),
     materials: $$('#materialRows tr').map(row => ({
@@ -273,10 +340,16 @@ async function saveProduct() {
   try {
 
     let { product } = state;
-    // What the thumbnail shows: the first 3D file in its colour.
-    const pictured = () => product?.modelNames[0] + '|' + modelColor(product?.data ?? input, product?.modelNames[0]);
+    // Everything that decides what the thumbnail looks like.
+    const pictured = () => JSON.stringify([product?.modelNames[0], product?.data.filaments.map(f => [f.id, f.part, f.type, f.color]), product?.data.thumbView]);
     const oldPicture = pictured();
-    if (product) await Library.change(product, data => Object.assign(data, structuredClone(input)));
+    const gone = [...state.removed].map(name => name.toLowerCase());
+    const changed = [...gone, ...state.files.map(f => f.name.toLowerCase())];
+    if (product) await Library.change(product, data => {
+      Object.assign(data, structuredClone(input));
+      data.partColors = data.partColors.filter(c => !gone.includes(c.file.toLowerCase()) && input.filaments.some(f => f.id === c.line));
+      if (data.thumbView && changed.includes(data.thumbView.file.toLowerCase())) data.thumbView = null;
+    });
     else product = state.product = await Library.create(input); // remembered, so a retry does not add a second one
 
     for (const name of state.removed) await Library.deleteFile(product, name);
@@ -445,9 +518,21 @@ const actions = {
     location.hash = '#/';
   },
   resetView: () => viewer?.reset(),
+  brush: (product, button) => {
+    brush = button.dataset.line && button.dataset.line !== brush ? button.dataset.line : null;
+    viewer.highlight(null);
+    drawPaint(product);
+    if (brush) $$('[data-act=brush]').find(b => b.dataset.line === brush)?.focus({ preventScroll: true });
+  },
+  paintPart: (product, button) => paintPart(product, button.dataset.key),
+  paintAll: product => setPartColors(product, viewer.parts.map(p => p.key), brush),
+  paintReset: product => setPartColors(product, viewer.parts.map(p => p.key), null),
   snapshot: async product => {
     if (!viewer) return;
+    const thumbView = { file: viewer.file, ...viewer.angle() };
     await Library.saveFiles(product, [{ name: THUMB_FILE, content: await viewer.snapshot() }]);
+    // Remembered, so that the picture keeps this angle when a colour changes.
+    await Library.change(product, data => { data.thumbView = thumbView; });
     toast('Thumbnail updated');
   },
 

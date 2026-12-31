@@ -380,10 +380,15 @@ function normalizeProduct(raw) {
     // and hex are copied so the product still makes sense in another Library.
     // `part` is optional; when it matches the name of a 3D file, that model
     // is shown in this line's colour.
-    filaments: filaments.map(f => ({
-      part: text(f.part).trim(), filamentId: text(f.filamentId), type: text(f.type).trim(), color: text(f.color).trim(),
+    filaments: filaments.map((f, i) => ({
+      id: text(f.id) || `line-${i + 1}`, part: text(f.part).trim(), filamentId: text(f.filamentId), type: text(f.type).trim(), color: text(f.color).trim(),
       hex: (Array.isArray(f.hex) ? f.hex : []).map(text).filter(h => /^#[0-9a-f]{6}$/i.test(h)), grams: toNumber(f.grams) ?? 0,
     })).filter(f => f.part || f.type || f.color || f.grams),
+    // Which part of which file is made of which filament line (its id). Parts
+    // that are not listed get their colour from partLine() in app.js.
+    partColors: list(raw.partColors).map(c => ({ file: text(c.file), part: text(c.part), line: text(c.line) })).filter(c => c.file && c.part && c.line),
+    // The angle chosen with "Use this view as thumbnail", or null.
+    thumbView: isAngle(raw.thumbView) ? { file: text(raw.thumbView.file), eye: raw.thumbView.eye.map(Number), target: raw.thumbView.target.map(Number) } : null,
     minutesPerItem: toNumber(raw.minutesPerItem) ?? 0,
     // Extra parts: magnets, screws, paint, packaging...
     materials: list(raw.materials).map(m => ({
@@ -404,6 +409,8 @@ function normalizeProduct(raw) {
     updatedAt: text(raw.updatedAt),
   };
 }
+
+const isAngle = view => [view?.eye, view?.target].every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
 
 function normalizeSettings(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('not settings');
