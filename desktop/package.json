@@ -1,6 +1,6 @@
 {
   "name": "print-tracker",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Tracks 3D-printed products, costs and counts",
   "main": "main.js",
   "scripts": {
@@ -9,7 +9,7 @@
     "dist": "npm run web && electron-builder --win nsis --x64",
     "test": "node test/smoke.cjs"
   },
-  "author": "Print Tracker",
+  "author": "PixelLoom",
   "devDependencies": {
     "electron": "45.8.3",
     "electron-builder": "^26.18.0",
@@ -17,11 +17,11 @@
     "three": "^0.188.0",
     "playwright-core": "1.63.0"
   },
-  "productName": "Print Tracker",
+  "productName": "Layer List",
   "private": true,
   "build": {
     "appId": "com.printtracker.desktop",
-    "productName": "Print Tracker",
+    "productName": "Layer List",
     "asar": false,
     "compression": "maximum",
     "electronLanguages": [
@@ -52,10 +52,10 @@
       "perMachine": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Print Tracker",
+      "shortcutName": "Layer List",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "Print-Tracker-Setup.${ext}"
+      "artifactName": "Layer-List-Setup.${ext}"
     },
     "publish": [
       {

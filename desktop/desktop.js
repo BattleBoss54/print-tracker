@@ -78,6 +78,7 @@ Library.remembered = async () => {
 
 Views.start = () => (missingLibrary ? `
   <section class="start">
+    ${Views.heart()}
     <h1>Your Library folder is not there</h1>
     <p>Looked for <strong>${esc(missingLibrary)}</strong>.</p>
     <p>If it is on Google Drive or a USB drive, start Google Drive or plug the drive in, then try again.</p>
@@ -85,6 +86,7 @@ Views.start = () => (missingLibrary ? `
     <button class="btn big" data-act="choose">Choose a different folder</button>
   </section>` : `
   <section class="start">
+    ${Views.heart()}
     <h1>Where should your products be kept?</h1>
     <p>All products are kept in one folder, called the Library. You only choose it once.</p>
     <button class="btn primary big" data-act="makeLibrary">Make one in Documents</button>
@@ -123,7 +125,7 @@ function showUpdate(latest) {
   const bar = document.createElement('div');
   bar.id = 'updateBar';
   bar.className = 'notice update-bar';
-  bar.innerHTML = `<span>Print Tracker ${esc(update.next)} is ready to install. Your products stay as they are.</span>
+  bar.innerHTML = `<span>Layer List ${esc(update.next)} is ready to install. Your products stay as they are.</span>
     <button class="btn primary small">Restart and update</button><button class="btn small">Later</button>`;
   const [install, later] = $$('button', bar);
   install.addEventListener('click', () => attempt(() => disk('updateInstall')));

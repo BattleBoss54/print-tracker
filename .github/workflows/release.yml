@@ -39,20 +39,58 @@ jobs:
       - name: Install it and start it
         shell: pwsh
         run: |
-          Start-Process -Wait "dist/Print-Tracker-Setup.exe" -ArgumentList "/S"
-          $exe = "$env:LOCALAPPDATA/Programs/print-tracker/Print Tracker.exe"
+          Start-Process -Wait "dist/Layer-List-Setup.exe" -ArgumentList "/S"
+          $exe = "$env:LOCALAPPDATA/Programs/print-tracker/Layer List.exe"
           if (-not (Test-Path $exe)) { throw "Not installed" }
-          if (-not (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter "Print Tracker.lnk")) { throw "No desktop icon" }
+          if (-not (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter "Layer List.lnk")) { throw "No desktop icon" }
           Start-Process $exe
           Start-Sleep 12
-          $p = Get-Process "Print Tracker" | Where-Object MainWindowTitle
+          $p = Get-Process "Layer List" | Where-Object MainWindowTitle
           if (-not $p) { throw "The window did not open" }
           "Window open: $($p.MainWindowTitle)"
-          Stop-Process -Name "Print Tracker" -Force
+          Stop-Process -Name "Layer List" -Force
+      - name: Update an older version, as installed programs do
+        shell: pwsh
+        run: |
+          # 1.5.0 was the last version with the old name, Print Tracker.
+          $app = "$env:LOCALAPPDATA/Programs/print-tracker"
+          Start-Process -Wait "$app/Uninstall Layer List.exe" -ArgumentList "/S"
+          Start-Sleep 10
+          gh release download v1.5.0 --pattern "Print-Tracker-Setup.exe" --dir old
+          Start-Process -Wait "old/Print-Tracker-Setup.exe" -ArgumentList "/S"
+          if (-not (Test-Path "$app/Print Tracker.exe")) { throw "1.5.0 was not installed" }
+          # A Library that the old version was using.
+          $library = "$env:USERPROFILE/My things"
+          New-Item -ItemType Directory -Force "$library/Test toy", "$env:APPDATA/Print Tracker" | Out-Null
+          '{"version":2,"id":"toy","name":"Test toy"}' | Set-Content "$library/Test toy/product.json"
+          @{ library = (Resolve-Path $library).Path } | ConvertTo-Json | Set-Content "$env:APPDATA/Print Tracker/config.json"
+          Start-Process "$app/Print Tracker.exe"
+          Start-Sleep 12
+          (Get-Process "Print Tracker" | Where-Object MainWindowTitle).CloseMainWindow() | Out-Null
+          Start-Process -Wait "dist/Layer-List-Setup.exe" -ArgumentList "--updated", "/S", "--force-run"
+          Start-Sleep 15
+          if (-not (Test-Path "$app/Layer List.exe")) { throw "Not updated" }
+          if (Test-Path "$app/Print Tracker.exe") { throw "The old program is still there" }
+          $icons = (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter "*.lnk").Name
+          "On the desktop: $icons"
+          if ($icons -notcontains "Layer List.lnk" -or $icons -contains "Print Tracker.lnk") { throw "The desktop icon is wrong" }
+          $p = Get-Process "Layer List" | Where-Object MainWindowTitle
+          if (-not $p) { throw "It did not open again" }
+          "Window open: $($p.MainWindowTitle)"
+          # The old version made no filaments.json here, so this shows that the
+          # new one opened the same Library without asking.
+          Remove-Item "$library/filaments.json" -ErrorAction SilentlyContinue
+          $p.CloseMainWindow() | Out-Null
+          Start-Sleep 4
+          Start-Process "$app/Layer List.exe"
+          Start-Sleep 12
+          if (-not (Test-Path "$library/filaments.json")) { throw "The Library was not found again" }
+          "The Library was found again"
+          Stop-Process -Name "Layer List" -Force
       - name: Publish
         if: steps.version.outputs.new == 'true' && github.ref == 'refs/heads/main'
         run: >
           gh release create "v${{ steps.version.outputs.version }}"
-          dist/Print-Tracker-Setup.exe dist/Print-Tracker-Setup.exe.blockmap dist/latest.yml
-          --target "$GITHUB_SHA" --title "Print Tracker ${{ steps.version.outputs.version }}"
-          --notes "Run Print-Tracker-Setup.exe to install. Programs that are already installed update by themselves."
+          dist/Layer-List-Setup.exe dist/Layer-List-Setup.exe.blockmap dist/latest.yml
+          --target "$GITHUB_SHA" --title "Layer List ${{ steps.version.outputs.version }}"
+          --notes "Run Layer-List-Setup.exe to install. Programs that are already installed update by themselves."

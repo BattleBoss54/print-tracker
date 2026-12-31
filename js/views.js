@@ -5,19 +5,35 @@
 
 const money = amount => esc(formatMoney(amount, Library.settings.currency));
 
+// From the bottom up, as a printer does it.
+const HEART_LAYERS = ['M11.6 21.5h.8', 'M8.6 18.5h6.8', 'M5.6 15.5h12.8', 'M3.3 12.5h17.4', 'M2.5 9.5h19', 'M3.2 6.5h7.3M13.5 6.5h7.3', 'M5.3 3.5H8M16 3.5h2.7'];
+
 const Views = {
+
+  /* The sign of the program: a heart made of printed layers. It is printed
+     layer by layer when it appears. The small one is in index.html. */
+  heart: () => `<svg class="heart big" viewBox="0 0 24 25" aria-hidden="true">${HEART_LAYERS.map((d, i) => `<path d="${d}" style="--n: ${i}"/>`).join('')}</svg>`,
+
+  /* A soft background in the colour of the product: its first filament that
+     is a real colour, not black, white or grey. */
+  tint(data) {
+    const hex = data.filaments.flatMap(f => { const found = Catalog.find(f)?.hex ?? []; return found.length ? found : f.hex; })
+      .find(h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); return Math.max(...c) - Math.min(...c) > 45; });
+    return hex ? `style="--tint: ${esc(hex)}"` : '';
+  },
 
   /* ---------- Start screens ---------- */
 
   unsupported: () => `
     <section class="start">
       <h1>Please open this in Chrome or Edge</h1>
-      <p>Print Tracker saves straight into a folder on your computer. This browser does not allow that.
+      <p>Layer List saves straight into a folder on your computer. This browser does not allow that.
       Right-click <strong>index.html</strong>, choose <strong>Open with</strong>, and pick Google Chrome or Microsoft Edge.</p>
     </section>`,
 
   start: (rememberedName) => `
     <section class="start">
+      ${Views.heart()}
       <h1>${rememberedName ? 'Welcome back' : 'Choose your Library folder'}</h1>
       ${rememberedName ? `
         <p>The browser asks for your permission to use the folder each time. If it offers
@@ -66,7 +82,7 @@ const Views = {
   /* The cards that match the search, in the chosen order. */
   grid(filter) {
     if (!Library.products.length) {
-      return `<div class="empty"><h2>No products yet</h2>
+      return `<div class="empty">${this.heart()}<h2>No products yet</h2>
         <p>Add your first product, or import a .zip that someone sent you.</p></div>`;
     }
     const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -100,7 +116,10 @@ const Views = {
         <a class="card-link" href="#/p/${encodeURIComponent(product.id)}">
           ${this.thumb(product)}
           <h2>${esc(data.name)}</h2>
-          <p class="muted">${filaments.map(f => `<span class="filament">${this.lineSwatch(f)}${esc(filamentName(f))}</span>`).join('') || 'Filament not set'}</p>
+          <p class="filaments">${!filaments.length ? 'Filament not set' : filaments.length < 3
+            ? filaments.map(f => `<span class="filament">${this.lineSwatch(f)}${esc(filamentName(f))}</span>`).join('')
+            : filaments.map(f => `<span title="${esc(filamentName(f))}">${this.lineSwatch(f)}<span class="sr">${esc(filamentName(f))}</span></span>`).join('') + `${filaments.length} filaments`}</p>
+          <p class="stock-line">${this.stockText(s)}</p>
         </a>
         <dl class="facts">
           <div><dt>Filament used</dt><dd>${formatGrams(s.grams)}</dd><small>${formatGrams(Costs.gramsPerItem(data))} each</small></div>
@@ -109,7 +128,6 @@ const Views = {
           ${s.cost.prices.map(o => `<div><dt>${this.priceLabel(o)}</dt><dd>${money(o.price)}</dd>
             <small>${o.profit === null ? '' : money(o.profit) + ' profit'}</small></div>`).join('')}
         </dl>
-        <p class="stock-line">${this.stockText(s)}</p>
         ${this.counter(product, s.done.all)}
       </article>`;
   },
@@ -117,8 +135,8 @@ const Views = {
   stockText: s => `<strong class="${s.stock.onHand < 0 ? 'loss' : ''}">${s.stock.onHand.toLocaleString()}</strong> in stock${s.sales.items ? `, ${s.sales.items.toLocaleString()} sold` : ''}`,
 
   thumb: product => product.thumbUrl
-    ? `<img class="thumb" src="${product.thumbUrl}" alt="">`
-    : `<div class="thumb none">${product.modelNames.length ? 'Preview not made yet' : 'No 3D file'}</div>`,
+    ? `<div class="thumb" ${Views.tint(product.data)}><img src="${product.thumbUrl}" alt=""></div>`
+    : `<div class="thumb none" ${Views.tint(product.data)}>${product.modelNames.length ? 'Preview not made yet' : 'No 3D file'}</div>`,
 
   priceLabel: o => o.label + (o.pack ? ` of ${o.qty}` : ''),
 
@@ -150,7 +168,7 @@ const Views = {
     ].filter(([, value]) => value && value !== '–');
     return `
       <div class="page-head">
-        <a class="btn" href="#/">← Products</a>
+        <a class="btn" href="#/">Back</a>
         <h1>${esc(data.name)}</h1>
         <button class="btn" data-act="edit">Edit</button>
         <button class="btn" data-act="export">Export .zip</button>
@@ -158,7 +176,7 @@ const Views = {
       </div>
       <div class="detail">
         <section class="panel viewer-panel">
-          <div id="viewer" class="viewer"><p class="muted">${product.modelNames.length ? 'Loading 3D model…' : 'No 3D file yet. Choose Edit to attach one.'}</p></div>
+          <div id="viewer" class="viewer" ${this.tint(data)}><p class="muted">${product.modelNames.length ? 'Loading 3D model…' : 'No 3D file yet. Choose Edit to attach one.'}</p></div>
           ${product.modelNames.length ? `
           <div class="viewer-tools">
             <select id="modelSelect" aria-label="3D file">${product.modelNames.map(n => `<option>${esc(n)}</option>`).join('')}</select>
@@ -363,7 +381,7 @@ const Views = {
 
   variantRow: (v = { id: newId(), name: '', hex: '' }) => `
     <tr data-variant="${esc(v.id)}">
-      <td><input type="color" data-v="hex" aria-label="Colour sample" value="${esc(v.hex || '#4f86c6')}"></td>
+      <td><input type="color" data-v="hex" aria-label="Colour sample" value="${esc(v.hex || '#5aa9a2')}"></td>
       <td><input data-v="name" aria-label="Colour name" value="${esc(v.name)}" autocomplete="off" placeholder="Rainbow"></td>
       <td><button type="button" class="btn small" data-act="removeMaterial" aria-label="Remove colour">✕</button></td>
     </tr>`,
@@ -472,7 +490,7 @@ const Views = {
       </section>
       <section class="panel form narrow">
         <h2>About</h2>
-        <p>Print Tracker is free, from PixelLoom. More tools for makers:
+        <p>Layer List is free, from PixelLoom. More tools for makers:
           <a href="https://pixelloom.ca" target="_blank" rel="noopener">pixelloom.ca</a></p>
         <p class="muted">Your products, prices and sales stay in your own Library folder. Nothing is sent to us.</p>
       </section>`;

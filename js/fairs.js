@@ -96,7 +96,7 @@ Object.assign(Views, {
     const list = Fairs.newestFirst();
     return `
       <div class="page-head"><h1>Fairs</h1><button class="btn primary big" data-act="newFair">+ New fair</button></div>
-      ${!list.length ? `<div class="empty"><h2>No fairs yet</h2>
+      ${!list.length ? `<div class="empty">${this.heart()}<h2>No fairs yet</h2>
         <p>Add a fair to make a packing list, sell from it, and see what you earned after the booth fee.</p></div>` : `
       <section class="panel scroll-x"><table class="data">
         <thead><tr><th>Fair</th><th></th><th>Items sold</th><th>Income</th><th>Booth and other</th><th>Profit</th><th>Per hour</th></tr></thead>

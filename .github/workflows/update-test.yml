@@ -29,18 +29,18 @@ jobs:
         run: |
           $app = "$env:LOCALAPPDATA/Programs/print-tracker"
           function Get-Installed { (Get-Content "$app/resources/app/package.json" -Raw | ConvertFrom-Json).version }
-          Start-Process -Wait "dist/Print-Tracker-Setup.exe" -ArgumentList "/S"
+          Start-Process -Wait "dist/Layer-List-Setup.exe" -ArgumentList "/S"
           "Installed: $(Get-Installed)"
           if ((Get-Installed) -ne "1.0.0") { throw "The old version was not installed" }
 
-          Start-Process "$app/Print Tracker.exe"
+          Start-Process "$app/Layer List.exe"
           $ready = "$env:LOCALAPPDATA/print-tracker-updater/pending/update-info.json"
           for ($i = 0; $i -lt 60 -and -not (Test-Path $ready); $i++) { Start-Sleep 5 }
           if (-not (Test-Path $ready)) { throw "No update was downloaded" }
           Start-Sleep 5
           "Downloaded an update by itself"
 
-          $window = Get-Process "Print Tracker" | Where-Object MainWindowTitle
+          $window = Get-Process "Layer List" | Where-Object MainWindowTitle
           $window.CloseMainWindow() | Out-Null
           for ($i = 0; $i -lt 40; $i++) {
             Start-Sleep 3

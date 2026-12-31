@@ -55,7 +55,7 @@ function route() {
 
   const tab = ['sell', 'fairs', 'sales', 'dashboard', 'filaments', 'settings'].includes(next.name) ? next.name : next.name === 'fair' ? 'fairs' : 'list';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === tab));
-  document.title = (product || next.name === 'fair' ? (product?.data ?? Fairs.get(next.id)).name + ' · ' : '') + 'Print Tracker';
+  document.title = (product || next.name === 'fair' ? (product?.data ?? Fairs.get(next.id)).name + ' · ' : '') + 'Layer List';
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
@@ -75,6 +75,13 @@ function refreshProduct(product) {
   if (focused && inCard === product.id) $$(`[data-act="${focused}"]`).find(b => b.closest('[data-id]')?.dataset.id === inCard)?.focus();
 }
 Library.onChange = refreshProduct;
+
+/* The counter jumps a little when it changes, so that a tap is felt. */
+function bump(product) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  $$('.counter').find(c => c.dataset.id === product.id)?.querySelector('.count strong')
+    .animate([{ transform: 'scale(1)' }, { transform: 'scale(1.22)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+}
 
 /* Run something that may fail, and show the reason if it does. */
 async function attempt(action) {
@@ -250,10 +257,24 @@ async function setPartColors(product, keys, line) {
   }), 1200);
 }
 
+/* Pictures made before version 1.6 were smaller and had a grey background.
+   They are made again. The size (480 x 360) is at the start of a PNG file; the
+   colour of the corner tells them apart from a picture that someone put there. */
+async function isOldPicture(product) {
+  const file = await Library.readFile(product, THUMB_FILE).catch(() => null);
+  if (!file) return false;
+  const start = new DataView(await file.slice(16, 24).arrayBuffer());
+  if (start.byteLength < 8 || start.getUint32(0) !== 480 || start.getUint32(4) !== 360) return false;
+  const pen = new OffscreenCanvas(1, 1).getContext('2d');
+  pen.drawImage(await createImageBitmap(file), 0, 0);
+  const corner = pen.getImageData(0, 0, 1, 1).data;
+  return [233, 238, 244, 255].every((value, i) => Math.abs(corner[i] - value) < 3);
+}
+
 /* 3D files that were copied into the Library by hand get a picture too. */
 async function makeMissingThumbnails() {
   for (const product of Library.products.slice()) {
-    if (product.thumbUrl || !product.modelNames.length || product.thumbFailed) continue;
+    if (!product.modelNames.length || product.thumbFailed || (product.thumbUrl && !await isOldPicture(product))) continue;
     try {
       await makeThumbnail(product);
       if (Library.get(product.id) === product) refreshProduct(product);
@@ -490,7 +511,7 @@ const actions = {
   new: () => { location.hash = '#/new'; },
   import: () => $('#importInput').click(),
   csv: () => {
-    const name = `print-tracker totals ${toLocalInput(new Date()).slice(0, 10)}.csv`;
+    const name = `Layer List totals ${toLocalInput(new Date()).slice(0, 10)}.csv`;
     downloadBlob(new Blob([Costs.csv(Library.products, Library.settings)], { type: 'text/csv;charset=utf-8' }), name);
   },
 
@@ -499,11 +520,13 @@ const actions = {
     if (variant === null) return;
     const saved = Library.addDone(product, 1, new Date(), variant);
     refreshProduct(product);
+    bump(product);
     await saved;
   },
   minus: async product => {
     const saved = Library.removeLastDone(product);
     refreshProduct(product);
+    bump(product);
     await saved;
   },
   removeEntry: (product, button) => {

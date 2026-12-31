@@ -18,9 +18,9 @@ const Viewer = {
   },
 
   /* Use the filament colour when it is a colour name the browser knows
-     ("black", "Orange", "#ff8800"), otherwise a neutral blue. */
+     ("black", "Orange", "#ff8800"), otherwise a neutral green. */
   _color(THREE, name) {
-    const color = new THREE.Color(cssColor(name) ? getComputedColor(cssColor(name)) : '#4f86c6');
+    const color = new THREE.Color(cssColor(name) ? getComputedColor(cssColor(name)) : '#5aa9a2');
     // Pure black and pure white hide the shape, so pull them in a little.
     const hsl = color.getHSL({});
     return color.setHSL(hsl.h, hsl.s, Math.min(0.85, Math.max(0.16, hsl.l)));
@@ -51,7 +51,6 @@ const Viewer = {
     paint(colorOf);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#e9eef4');
     scene.add(new THREE.HemisphereLight('#ffffff', '#8c98a8', 2.2));
     scene.add(...meshes);
 
@@ -59,7 +58,8 @@ const Viewer = {
     if (withGrid) {
       const step = size.length() > 60 ? 10 : 1; // each square is 10 mm (1 mm for tiny parts)
       const width = Math.ceil((Math.max(size.x, size.y) * 1.6) / (step * 2)) * step * 2;
-      grid = new THREE.GridHelper(width, Math.min(200, width / step), '#a9b6c6', '#cdd6e0');
+      grid = new THREE.GridHelper(width, Math.min(200, width / step), '#8f7355', '#8f7355');
+      Object.assign(grid.material, { transparent: true, opacity: 0.22 });
       grid.rotation.x = Math.PI / 2; // 3D printing uses Z as "up"
       grid.position.z = -size.length() * 0.002;
       scene.add(grid);
@@ -85,13 +85,14 @@ const Viewer = {
     return { THREE, scene, camera, center, size, grid, meshes, paint, frame, render, dispose };
   },
 
+  /* `alpha`: see-through, so that the page gives the background. */
   _renderer(THREE) {
-    try { return new THREE.WebGLRenderer({ antialias: true }); }
+    try { return new THREE.WebGLRenderer({ antialias: true, alpha: true }); }
     catch { throw new Error('3D is switched off in this browser (WebGL is not available).'); }
   },
 
   /* Draw a scene into a small off-screen picture. */
-  async _picture(view, width = 480, height = 360) {
+  async _picture(view, width = 640, height = 480) {
     const renderer = this._renderer(view.THREE);
     const oldAspect = view.camera.aspect;
     try {
@@ -121,7 +122,7 @@ const Viewer = {
       throw error;
     }
     try {
-      view.camera.aspect = 480 / 360;
+      view.camera.aspect = 640 / 480;
       view.frame();
       if (angle) {
         view.camera.position.fromArray(angle.eye);
@@ -183,7 +184,7 @@ const Viewer = {
       parts: view.meshes.map(mesh => mesh.userData.part),
       paint: newColorOf => { view.paint(newColorOf); draw(); },
       highlight: key => {
-        for (const mesh of view.meshes) mesh.material.emissive.set(mesh.userData.part.key === key ? '#3a6ea8' : '#000000');
+        for (const mesh of view.meshes) mesh.material.emissive.set(mesh.userData.part.key === key ? '#8a4a2a' : '#000000');
         draw();
       },
       angle: () => ({ eye: view.camera.position.toArray(), target: controls.target.toArray() }),
@@ -207,5 +208,5 @@ function getComputedColor(name) {
   document.body.append(probe);
   const rgb = getComputedStyle(probe).color;
   probe.remove();
-  return /^rgb/.test(rgb) ? rgb.replace(/rgba\(([^,]+,[^,]+,[^,]+),.*\)/, 'rgb($1)') : '#4f86c6';
+  return /^rgb/.test(rgb) ? rgb.replace(/rgba\(([^,]+,[^,]+,[^,]+),.*\)/, 'rgb($1)') : '#5aa9a2';
 }

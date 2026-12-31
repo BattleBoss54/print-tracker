@@ -1,10 +1,10 @@
-PRINT TRACKER
-=============
+LAYER LIST
+==========
 
 WINDOWS PROGRAM
-  Run Print-Tracker-Setup.exe once. It puts a Print Tracker icon on the desktop
+  Run Layer-List-Setup.exe once. It puts a Layer List icon on the desktop
   and in the Start menu, and works without internet or a browser.
-  To remove it: Windows Settings > Apps > Print Tracker. The Library stays.
+  To remove it: Windows Settings > Apps > Layer List. The Library stays.
   Its code is in the desktop folder. To build it on a computer with Node.js:
   open the desktop folder in a terminal, run "npm install", "npm run dist".
 
@@ -52,6 +52,7 @@ INTERNET
 THE CODE
   index.html       page frame and the three.js version
   css/style.css    colours and layout (colours are at the top)
+  css/fonts        Fredoka and Nunito (free, SIL Open Font License)
   js/util.js       formatting, file names, messages, pop-ups
   js/zip.js        make and read .zip files
   js/catalog.js    filament catalogue and the box to pick from it

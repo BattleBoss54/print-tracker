@@ -1,4 +1,4 @@
-/* main.js: the desktop side of Print Tracker (runs in Electron).
+/* main.js: the desktop side of Layer List (runs in Electron).
    It opens the window and is the only part that touches the disk. The screens
    live in web/ and are the same files as the browser version. */
 'use strict';
@@ -15,6 +15,12 @@ const START = 'app://print-tracker/index.html';
 const TEMP = '.print-tracker-tmp-'; // half-written files, never shown to the app
 
 let win = null;
+
+// Until version 1.5 the program was called Print Tracker. Its settings stay in
+// the folder with that name, so that an update still knows where the Library is.
+// For the same reason these keep the old name: the `name`, `appId` and `publish`
+// in package.json, and the address app://print-tracker/.
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'Print Tracker'));
 
 /* ---------- Small settings of this computer: Library location, window size ---------- */
 
@@ -117,7 +123,7 @@ const operations = {
     return addRoot(filePaths[0]);
   },
   async makeDefault() {
-    const folder = path.join(app.getPath('documents'), 'Print Tracker Library');
+    const folder = path.join(app.getPath('documents'), 'Layer List Library');
     await fs.mkdir(folder, { recursive: true });
     return addRoot(folder);
   },
@@ -170,11 +176,11 @@ async function checkForUpdate() {
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
 const { importMapHash } = require('./web/build-info.json');
 // Only the program's own files may run; nothing is loaded from the internet.
 const POLICY = `default-src 'none'; script-src 'self' '${importMapHash}'; worker-src 'self'; style-src 'self' 'unsafe-inline'; `
-  + "img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
+  + "img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
 // The STEP reader (web/occt) builds small functions while it runs, which the
 // policy above forbids. It runs apart from the screens, without access to them
 // or to files, and gets this policy for itself.
@@ -195,7 +201,7 @@ function openWindow() {
   const { bounds, maximized } = readConfig();
   win = new BrowserWindow({
     width: 1360, height: 900, ...bounds, minWidth: 480, minHeight: 500,
-    title: 'Print Tracker', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#f2f4f7', show: false,
+    title: 'Layer List', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#fff8ea', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   if (maximized) win.maximize();

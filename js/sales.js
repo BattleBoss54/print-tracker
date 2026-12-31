@@ -300,15 +300,16 @@ function qrSvg(text) {
 /* A sign for the table, without an amount. Returns a PNG that prints sharply
    at up to 15 x 20 cm. */
 async function payPalSign(paypal) {
+  await document.fonts.load('600 100px Fredoka');
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [1800, 2400];
   const pen = canvas.getContext('2d');
   pen.fillStyle = '#fff';
   pen.fillRect(0, 0, 1800, 2400);
-  pen.fillStyle = '#1b2530';
+  pen.fillStyle = '#4a342b';
   pen.textAlign = 'center';
-  const write = (text, size, y, weight = 700) => {
-    do pen.font = `${weight} ${size}px "Segoe UI", sans-serif`; while (pen.measureText(text).width > 1600 && (size -= 6) > 30);
+  const write = (text, size, y, weight = 600) => {
+    do pen.font = `${weight} ${size}px Fredoka, sans-serif`; while (pen.measureText(text).width > 1600 && (size -= 6) > 30);
     pen.fillText(text, 900, y);
   };
   write('Scan to pay', 210, 330);
@@ -318,7 +319,7 @@ async function payPalSign(paypal) {
   const left = Math.round((1800 - cell * size) / 2);
   pen.fillStyle = '#000';
   for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (dark(r, c)) pen.fillRect(left + c * cell, 680 + r * cell, cell, cell);
-  pen.fillStyle = '#1b2530';
+  pen.fillStyle = '#4a342b';
   write('paypal.me/' + paypal.name, 110, 2180);
   return new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('The sign could not be made.'))), 'image/png'));
 }
@@ -386,7 +387,7 @@ const salesActions = {
       rows.push([toLocalInput(new Date(s.at)).replace('T', ' '), s.channel, Fairs.get(s.fair)?.name ?? '', s.payment, s.data.name, variantName(s.data, s.variant), optionOf(s.option).label, s.qty, s.items,
         money2(s.price), money2(income), money2(s.fee), money2(s.cost), money2(s.cost === null ? null : income - s.fee - s.cost), s.sale.slice(0, 8)]);
     }
-    downloadBlob(new Blob([Costs.toCsv(rows)], { type: 'text/csv;charset=utf-8' }), `print-tracker sales ${toLocalInput(new Date()).slice(0, 10)}.csv`);
+    downloadBlob(new Blob([Costs.toCsv(rows)], { type: 'text/csv;charset=utf-8' }), `Layer List sales ${toLocalInput(new Date()).slice(0, 10)}.csv`);
   },
 
   adjustStock: async product => {
