@@ -66,6 +66,8 @@ THE CODE
   js/sales.js      stock, the Sell screen, PayPal codes and the Sales screen
   js/fairs.js      craft fairs: packing list, results, counting what came home
   js/rolls.js      filament rolls: how much is left, low warnings, weighing
+  js/guide.js      welcome guide: the steps for a new user
+  js/examples.js   three toys to try the app with
   js/qrcode.js     makes QR codes (by Kazuhiko Arase, MIT licence)
   js/app.js        screen switching and what each button does
 

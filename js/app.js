@@ -61,6 +61,9 @@ function route() {
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === tab));
   document.title = (product || next.name === 'fair' ? (product?.data ?? Fairs.get(next.id)).name + ' · ' : '') + 'Layer List';
   window.scrollTo(0, 0);
+  Guide.clear();
+  Guide.update();
+  Guide.point();
 }
 window.addEventListener('hashchange', route);
 
@@ -104,6 +107,8 @@ async function startLibrary(handle) {
   view.innerHTML = Views.loading();
   try {
     const note = await Library.open(handle);
+    Guide.wasDone = null;
+    await Guide.start();
     // Not being able to remember the folder is no reason to stop.
     await Library.remember(Library.root).catch(error => console.warn('Folder not remembered:', error));
     if (note) toast(note);
@@ -415,6 +420,7 @@ async function saveSettings() {
     throw new Error('That is not a PayPal.Me name. It has only letters and numbers, like paypal.me/YourShop.');
   }
   await Library.saveSettings({
+    ...Library.settings,
     currency: $('[name=currency]').value.trim(),
     electricityPerHour: $('[name=electricity]').value,
     channels: $$('#channelRows tr').map(row => ({ name: $('[data-c=name]', row).value, percent: $('[data-c=percent]', row).value, fixed: $('[data-c=fixed]', row).value })),
@@ -511,6 +517,7 @@ const actions = {
   ...salesActions,
   ...fairActions,
   ...rollActions,
+  ...guideActions,
   choose: () => chooseLibrary(),
   reopen: () => reopenLibrary(),
   new: () => { location.hash = '#/new'; },
@@ -625,7 +632,10 @@ view.addEventListener('click', event => {
   const button = event.target.closest('[data-act]');
   if (!button) return;
   const id = button.closest('[data-id]')?.dataset.id ?? current.id;
-  attempt(() => actions[button.dataset.act](Library.get(id), button));
+  attempt(async () => {
+    await actions[button.dataset.act](Library.get(id), button);
+    if (Library.root) Guide.update();
+  });
 });
 
 view.addEventListener('submit', event => {

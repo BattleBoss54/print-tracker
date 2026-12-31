@@ -52,6 +52,9 @@ const said = []; // everything the program wrote to its console
   assert.ok(fs.statSync(path.join(folder, 'thumbnail.png')).size > 1000, 'thumbnail');
   assert.match(await page.innerText('#live'), /\$1\.90/);
   assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'window is visible');
+  // The welcome guide of a new Library saw what was done so far.
+  await page.click('[data-nav=list]');
+  await page.waitForSelector('.guide-steps .done');
   // Two rolls and an opened one, then one more item of 100 g.
   await page.click('[data-nav=filaments]');
   await page.click('.empty [data-act=countRolls]');

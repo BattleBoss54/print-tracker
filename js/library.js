@@ -28,6 +28,7 @@ const DEFAULT_SETTINGS = {
   paypal: { name: '', code: '', percent: 0, fixed: 0 },
   currency: '$',
   electricityPerHour: null,
+  guide: null, // the welcome guide, see guide.js
   // Where things are sold. Fees start at 0: they differ and change too often.
   channels: ['Craft fair', 'Online', 'Wholesale'].map(name => ({ name, percent: 0, fixed: 0 })),
 };
@@ -454,6 +455,7 @@ function normalizeProduct(raw) {
     id: text(raw.id) || newId(),
     name: text(raw.name).trim() || 'Unnamed product',
     notes: text(raw.notes),
+    example: raw.example === true, // one of the toys from examples.js
     print: {
       printer: text(print.printer),
       layerHeight: text(print.layerHeight),
@@ -559,6 +561,7 @@ function normalizeSettings(raw) {
   return {
     currency: String(raw.currency ?? '$').slice(0, 5) || '$',
     electricityPerHour: toNumber(raw.electricityPerHour),
+    guide: typeof raw.guide === 'boolean' ? raw.guide : null,
     channels: normalizeChannels(raw.channels),
     paypal: {
       name: payPalName(raw.paypal?.name) ?? '', code: /^[a-z]{3}$/i.test(raw.paypal?.code) ? raw.paypal.code.toUpperCase() : '',

@@ -114,6 +114,7 @@ function toast(message, kind = 'ok') {
   el.className = 'toast ' + kind;
   el.textContent = message;
   $('#toasts').append(el);
+  $$('#toasts .toast').slice(0, -3).forEach(old => old.remove()); // no more than three at once
   setTimeout(() => el.remove(), kind === 'error' ? 9000 : 3500);
 }
 

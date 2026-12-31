@@ -87,8 +87,9 @@ Views.start = () => (missingLibrary ? `
   </section>` : `
   <section class="start">
     ${Views.heart()}
-    <h1>Where should your products be kept?</h1>
-    <p>All products are kept in one folder, called the Library. You only choose it once.</p>
+    <h1>Welcome to Layer List</h1>
+    <p>It keeps track of what you print, what it costs you, and what you earn.</p>
+    <p>First, choose where to keep it all. It goes in one folder, called the Library.</p>
     <button class="btn primary big" data-act="makeLibrary">Make one in Documents</button>
     <button class="btn big" data-act="choose">Choose a folder</button>
     <p class="muted">Already have a Library, or want it on Google Drive? Pick Choose a folder.</p>

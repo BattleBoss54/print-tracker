@@ -34,14 +34,15 @@ const Views = {
   start: (rememberedName) => `
     <section class="start">
       ${Views.heart()}
-      <h1>${rememberedName ? 'Welcome back' : 'Choose your Library folder'}</h1>
+      <h1>${rememberedName ? 'Welcome back' : 'Welcome to Layer List'}</h1>
       ${rememberedName ? `
         <p>The browser asks for your permission to use the folder each time. If it offers
         <strong>Allow on every visit</strong>, pick that to skip this step.</p>
         <button class="btn primary big" data-act="reopen">Open "${esc(rememberedName)}"</button>
         <button class="btn big" data-act="choose">Choose a different folder</button>` : `
-        <p>All products are kept in one folder, called the Library. Pick an existing Library,
-        or make a new empty folder and pick that. You only have to do this once.</p>
+        <p>It keeps track of what you print, what it costs you, and what you earn.</p>
+        <p>First, choose where to keep it all. Make a new empty folder and pick that, or pick a
+        Library you already have. You only have to do this once.</p>
         <button class="btn primary big" data-act="choose">Choose Library folder</button>`}
     </section>`,
 
@@ -62,8 +63,11 @@ const Views = {
     }
     const filaments = [...inUse].sort(([a], [b]) => a.localeCompare(b));
     const sorts = [['name', 'Name'], ['made', 'Most made'], ['cost', 'Highest cost'], ['cheap', 'Lowest cost']];
+    if (!Library.products.length) return this.problems() + this.welcome();
     return `
       ${this.problems()}
+      ${this.guide()}
+      ${this.examplesNote()}
       <div class="toolbar">
         <button class="btn primary big" data-act="new">+ New product</button>
         <button class="btn big" data-act="import">Import .zip</button>
@@ -81,10 +85,6 @@ const Views = {
 
   /* The cards that match the search, in the chosen order. */
   grid(filter) {
-    if (!Library.products.length) {
-      return `<div class="empty">${this.heart()}<h2>No products yet</h2>
-        <p>Add your first product, or import a .zip that someone sent you.</p></div>`;
-    }
     const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = Library.products.filter(({ data }) => {
       const text = [data.name, data.notes, ...Object.values(data.print), ...data.filaments.flatMap(f => [f.part, f.type, f.color]), ...data.materials.map(m => m.name)].join(' ').toLowerCase();
@@ -119,6 +119,7 @@ const Views = {
           <p class="filaments">${!filaments.length ? 'Filament not set' : filaments.length < 3
             ? filaments.map(f => `<span class="filament">${this.lineSwatch(f)}${esc(filamentName(f))}</span>`).join('')
             : filaments.map(f => `<span title="${esc(filamentName(f))}">${this.lineSwatch(f)}<span class="sr">${esc(filamentName(f))}</span></span>`).join('') + `${filaments.length} filaments`}</p>
+          ${data.example ? '<p class="example-tag">Example</p>' : ''}
           <p class="stock-line">${this.stockText(s)}</p>
         </a>
         <dl class="facts">
@@ -288,6 +289,7 @@ const Views = {
           <button type="button" class="btn big" data-act="cancelForm">Cancel</button>
           <button type="submit" class="btn primary big">Save product</button>
         </div>
+        ${product ? '' : '<p class="muted form-hint">Only the name is needed. You can add the rest later.</p>'}
         <div class="form-columns">
           <div>
             <section class="panel">
@@ -490,6 +492,7 @@ const Views = {
         <p>Currently using <strong>${esc(Library.root.name)}</strong>.</p>
         <button class="btn" data-act="choose">Choose a different folder</button>
       </section>
+      ${this.guideSettings()}
       <section class="panel form narrow">
         <h2>About</h2>
         <p>Layer List is free, from PixelLoom. More tools for makers:
