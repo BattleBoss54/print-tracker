@@ -60,7 +60,8 @@ THE CODE
   js/model-files.js  reads STL, 3MF and STEP files
   js/viewer.js     3D preview and thumbnails
   js/views.js      the HTML of every screen
-  js/sales.js      stock, the Sell screen and the Sales screen
+  js/sales.js      stock, the Sell screen, PayPal codes and the Sales screen
+  js/qrcode.js     makes QR codes (by Kazuhiko Arase, MIT licence)
   js/app.js        screen switching and what each button does
 
   To add another price next to Retail and Kids pack: add a line to

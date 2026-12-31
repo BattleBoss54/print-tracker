@@ -21,6 +21,8 @@ const THUMB_FILE = 'thumbnail.png';
 const IMPORT_TYPES = /\.(stl|3mf|step|stp|gcode|png|jpe?g|txt|md|pdf)$/i;
 
 const DEFAULT_SETTINGS = {
+  // name: what comes after paypal.me/  code: like CAD, '' = the account's own.
+  paypal: { name: '', code: '', percent: 0, fixed: 0 },
   currency: '$',
   electricityPerHour: null,
   // Where things are sold. Fees start at 0: they differ and change too often.
@@ -437,7 +439,7 @@ function normalizeProduct(raw) {
       .filter(s => !Number.isNaN(Date.parse(s.at)) && Math.floor(s.qty) > 0 && Math.floor(s.items) > 0)
       .map(s => ({
         id: text(s.id) || newId(), sale: text(s.sale) || newId(), at: new Date(s.at).toISOString(), option: text(s.option), variant: text(s.variant),
-        qty: Math.floor(s.qty), items: Math.floor(s.items), price: toNumber(s.price) ?? 0, fee: toNumber(s.fee) ?? 0, cost: toNumber(s.cost), channel: text(s.channel),
+        qty: Math.floor(s.qty), items: Math.floor(s.items), price: toNumber(s.price) ?? 0, fee: toNumber(s.fee) ?? 0, cost: toNumber(s.cost), channel: text(s.channel), payment: text(s.payment),
       }))
       .sort((a, b) => a.at.localeCompare(b.at)),
     // Items that left or came back without a sale.
@@ -450,6 +452,13 @@ function normalizeProduct(raw) {
 }
 
 const isAngle = view => [view?.eye, view?.target].every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
+
+/* "https://paypal.me/MyShop", "paypal.com/paypalme/MyShop" or "@MyShop" ->
+   "MyShop". '' for an empty box, null when it cannot be a PayPal.Me name. */
+function payPalName(text) {
+  const name = String(text ?? '').trim().replace(/^(https?:\/\/)?(www\.)?(paypal\.me|paypal\.com\/paypalme)\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
+  return name === '' || /^[a-z0-9]{1,40}$/i.test(name) ? name : null;
+}
 
 function normalizeChannels(raw) {
   if (!Array.isArray(raw)) return structuredClone(DEFAULT_SETTINGS.channels); // settings from before sales existed
@@ -464,5 +473,9 @@ function normalizeSettings(raw) {
     currency: String(raw.currency ?? '$').slice(0, 5) || '$',
     electricityPerHour: toNumber(raw.electricityPerHour),
     channels: normalizeChannels(raw.channels),
+    paypal: {
+      name: payPalName(raw.paypal?.name) ?? '', code: /^[a-z]{3}$/i.test(raw.paypal?.code) ? raw.paypal.code.toUpperCase() : '',
+      percent: Math.min(100, toNumber(raw.paypal?.percent) ?? 0), fixed: toNumber(raw.paypal?.fixed) ?? 0,
+    },
   };
 }

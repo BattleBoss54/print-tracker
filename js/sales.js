@@ -108,6 +108,7 @@ Object.assign(Views, {
         </li>`).join('')}</ul>
       <div class="cart-total"><span>Total</span><strong id="cartTotal">${money(t.income)}</strong></div>
       <p class="muted" id="cartNote">${this.cartNote(t)}</p>
+      ${Library.settings.paypal.name && t.income ? '<button class="btn primary paypal-btn" data-act="showPayPal">Show PayPal code</button>' : ''}
       <button class="btn sale-done" data-act="recordSale">Record sale</button>
       <button class="btn" data-act="clearCart">Clear</button>`;
   },
@@ -150,7 +151,7 @@ Object.assign(Views, {
       ${table('By place', 'Where', group(l => l.channel || 'Not set').sort((a, b) => b.t.income - a.t.income).map(g => ({ t: g.t, label: esc(g.k) })))}
       <section class="panel"><h2>All sales</h2>
         <table class="rows sale-list">${sales.slice(0, SHOWN).map(g => `<tr>
-          <th>${esc(formatDateTime(g.ls[0].at))}<br><small>${esc(g.ls[0].channel)}</small></th>
+          <th>${esc(formatDateTime(g.ls[0].at))}<br><small>${esc([g.ls[0].channel, g.ls[0].payment].filter(Boolean).join(', '))}</small></th>
           <td>${g.ls.map(l => esc(`${l.qty} × ${l.product.data.name}${l.variant ? ` (${variantName(l.product.data, l.variant)})` : ''}${optionOf(l.option).pack ? `, ${optionOf(l.option).label.toLowerCase()}` : ''}`)).join('<br>')}</td>
           <td><strong>${money(g.t.income)}</strong><br><small>${g.t.unknown ? '' : money(g.t.profit) + ' profit'}</small></td>
           <td><button class="btn small" data-act="removeSale" data-sale="${esc(g.k)}" aria-label="Undo this sale">Undo</button></td></tr>`).join('')}</table>
@@ -161,13 +162,14 @@ Object.assign(Views, {
 
 /* ==================== Sums for the sale in hand ==================== */
 
-/* Adds names, stock, fees and cost to the lines of the cart. The fee per sale
-   is spread over the lines by how much each one brings in. */
-function cartTotals() {
+/* Adds names, stock, fees and cost to the lines of the cart. `payment`: the
+   PayPal settings when it is paid that way, for its fee. The fee per sale is
+   spread over the lines by how much each one brings in. */
+function cartTotals(payment = null) {
   const channel = Library.settings.channels.find(c => c.name === sellState.channel) ?? { percent: 0, fixed: 0 };
   const lines = cart.map(l => ({ ...l, data: Library.get(l.product)?.data })).filter(l => l.data);
   const income = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
-  const fee = income ? cents((income * channel.percent) / 100 + channel.fixed) : 0;
+  const fee = income ? cents((income * (channel.percent + (payment?.percent ?? 0))) / 100 + channel.fixed + (payment?.fixed ?? 0)) : 0;
   let feeLeft = fee; // the last line takes what is left, so that the cents add up
   let cost = 0;
   let unknown = false;
@@ -207,6 +209,75 @@ function salesInput(target) {
   return false;
 }
 
+/* Save the sale in hand. `payment`: the PayPal settings, or null. */
+async function recordSale(payment = null) {
+  const t = cartTotals(payment);
+  const sale = newId();
+  const at = new Date().toISOString();
+  let failed = null;
+  for (const p of Library.products) {
+    const mine = t.lines.filter(l => l.product === p.id);
+    if (!mine.length) continue;
+    try {
+      await Library.addSaleLines(p, mine.map(l => ({
+        id: l.id, sale, at, option: l.option, variant: l.variant, qty: l.qty, items: l.items, price: l.price, fee: l.fee, cost: l.cost, channel: sellState.channel ?? '', payment: payment ? 'PayPal' : '',
+      })));
+      cart = cart.filter(l => l.product !== p.id); // what is saved leaves the cart
+    } catch (error) { failed = error; }
+  }
+  if (current.name === 'sell') { $('#sellGrid').innerHTML = Views.sellGrid(); drawCart(); }
+  if (failed) throw new Error('Not everything was saved. What is left in the sale was not recorded. ' + failed.message);
+  toast(`Sold for ${formatMoney(t.income, Library.settings.currency)}`);
+}
+
+/* ==================== Paying with a code ==================== */
+
+const payPalLink = ({ name, code }, amount = null) => `https://paypal.me/${name}` + (amount === null ? '' : `/${amount.toFixed(2)}${code}`);
+
+/* The black squares of a QR code: { size, dark(row, column) }. */
+function qrCells(text) {
+  const qr = qrcode(0, 'M'); // 0 = as small as possible, M = still works with some damage
+  qr.addData(text);
+  qr.make();
+  return { size: qr.getModuleCount(), dark: (row, column) => qr.isDark(row, column) };
+}
+
+const QR_MARGIN = 4; // the white edge that scanners need
+
+function qrSvg(text) {
+  const { size, dark } = qrCells(text);
+  let path = '';
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (dark(r, c)) path += `M${c + QR_MARGIN} ${r + QR_MARGIN}h1v1h-1z`;
+  const all = size + QR_MARGIN * 2;
+  return `<svg viewBox="0 0 ${all} ${all}" role="img" aria-label="QR code" shape-rendering="crispEdges"><rect width="${all}" height="${all}" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
+}
+
+/* A sign for the table, without an amount. Returns a PNG that prints sharply
+   at up to 15 x 20 cm. */
+async function payPalSign(paypal) {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [1800, 2400];
+  const pen = canvas.getContext('2d');
+  pen.fillStyle = '#fff';
+  pen.fillRect(0, 0, 1800, 2400);
+  pen.fillStyle = '#1b2530';
+  pen.textAlign = 'center';
+  const write = (text, size, y, weight = 700) => {
+    do pen.font = `${weight} ${size}px "Segoe UI", sans-serif`; while (pen.measureText(text).width > 1600 && (size -= 6) > 30);
+    pen.fillText(text, 900, y);
+  };
+  write('Scan to pay', 210, 330);
+  write('with PayPal', 120, 500, 400);
+  const { size, dark } = qrCells(payPalLink(paypal));
+  const cell = Math.floor(1360 / (size + QR_MARGIN * 2));
+  const left = Math.round((1800 - cell * size) / 2);
+  pen.fillStyle = '#000';
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (dark(r, c)) pen.fillRect(left + c * cell, 680 + r * cell, cell, cell);
+  pen.fillStyle = '#1b2530';
+  write('paypal.me/' + paypal.name, 110, 2180);
+  return new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('The sign could not be made.'))), 'image/png'));
+}
+
 /* ==================== Buttons ==================== */
 
 const cartLine = button => cart.find(l => l.id === button.closest('[data-line]').dataset.line);
@@ -231,23 +302,24 @@ const salesActions = {
 
   recordSale: async (product, button) => {
     button.disabled = true; // a double click must not sell twice
-    const t = cartTotals();
-    const sale = newId();
-    const at = new Date().toISOString();
-    let failed = null;
-    for (const p of Library.products) {
-      const mine = t.lines.filter(l => l.product === p.id);
-      if (!mine.length) continue;
-      try {
-        await Library.addSaleLines(p, mine.map(l => ({
-          id: l.id, sale, at, option: l.option, variant: l.variant, qty: l.qty, items: l.items, price: l.price, fee: l.fee, cost: l.cost, channel: sellState.channel ?? '',
-        })));
-        cart = cart.filter(l => l.product !== p.id); // what is saved leaves the cart
-      } catch (error) { failed = error; }
-    }
-    if (current.name === 'sell') { $('#sellGrid').innerHTML = Views.sellGrid(); drawCart(); }
-    if (failed) throw new Error('Not everything was saved. What is left in the sale was not recorded. ' + failed.message);
-    toast(`Sold for ${formatMoney(t.income, Library.settings.currency)}`);
+    await recordSale();
+  },
+  showPayPal: async () => {
+    const { paypal } = Library.settings;
+    const t = cartTotals(paypal);
+    const total = formatMoney(t.income, Library.settings.currency);
+    const { value } = await ask({
+      title: `Scan to pay ${total}`,
+      body: `<div class="qr">${qrSvg(payPalLink(paypal, t.income))}</div>
+        <p class="qr-name">PayPal: <strong>${esc(paypal.name)}</strong></p>
+        <p class="muted">Check in your PayPal app that the money has arrived. This program cannot see it.</p>`,
+      buttons: [{ label: 'Back', value: false }, { label: 'Paid, record sale', value: true, kind: 'primary big' }],
+    });
+    if (value) await recordSale(paypal);
+  },
+  paypalSign: async () => {
+    const saved = Library.settings.paypal;
+    downloadBlob(await payPalSign(saved), `Pay ${saved.name} with PayPal.png`);
   },
 
   period: (product, button) => { salesState.period = button.dataset.period; view.innerHTML = Views.sales(); },
@@ -261,11 +333,11 @@ const salesActions = {
   salesCsv: () => {
     const start = Costs.starts()[salesState.period];
     const money2 = n => (n === null ? '' : n.toFixed(2));
-    const rows = [['Date', 'Where', 'Product', 'Colour', 'Sold as', 'Quantity', 'Items', 'Price each', 'Income', 'Fees', 'Cost to make', 'Profit', 'Sale number']];
+    const rows = [['Date', 'Where', 'Paid with', 'Product', 'Colour', 'Sold as', 'Quantity', 'Items', 'Price each', 'Income', 'Fees', 'Cost to make', 'Profit', 'Sale number']];
     const lines = Library.products.flatMap(p => p.data.sales.map(s => ({ ...s, data: p.data }))).filter(s => !start || new Date(s.at) >= start).sort((a, b) => a.at.localeCompare(b.at));
     for (const s of lines) {
       const income = s.qty * s.price;
-      rows.push([toLocalInput(new Date(s.at)).replace('T', ' '), s.channel, s.data.name, variantName(s.data, s.variant), optionOf(s.option).label, s.qty, s.items,
+      rows.push([toLocalInput(new Date(s.at)).replace('T', ' '), s.channel, s.payment, s.data.name, variantName(s.data, s.variant), optionOf(s.option).label, s.qty, s.items,
         money2(s.price), money2(income), money2(s.fee), money2(s.cost), money2(s.cost === null ? null : income - s.fee - s.cost), s.sale.slice(0, 8)]);
     }
     downloadBlob(new Blob([Costs.toCsv(rows)], { type: 'text/csv;charset=utf-8' }), `print-tracker sales ${toLocalInput(new Date()).slice(0, 10)}.csv`);

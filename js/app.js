@@ -381,11 +381,17 @@ async function saveProduct() {
 
 async function saveSettings() {
   if (!formIsValid($('#settingsForm'))) return;
+  if (payPalName($('[name=paypalName]').value) === null) {
+    $('[name=paypalName]').focus();
+    throw new Error('That is not a PayPal.Me name. It has only letters and numbers, like paypal.me/YourShop.');
+  }
   await Library.saveSettings({
     currency: $('[name=currency]').value.trim(),
     electricityPerHour: $('[name=electricity]').value,
     channels: $$('#channelRows tr').map(row => ({ name: $('[data-c=name]', row).value, percent: $('[data-c=percent]', row).value, fixed: $('[data-c=fixed]', row).value })),
+    paypal: Object.fromEntries(['Name', 'Code', 'Percent', 'Fixed'].map(k => [k.toLowerCase(), $(`[name=paypal${k}]`).value])),
   });
+  view.innerHTML = Views.settings(); // shows what was really saved
   form.dirty = false;
   toast('Settings saved');
 }

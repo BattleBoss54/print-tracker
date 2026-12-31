@@ -446,10 +446,23 @@ const Views = {
         </section>
         <section class="panel">
           <h2>Where you sell</h2>
-          <p class="muted">Fill in what each place charges you, and it comes off your profit. For card payments at a fair, use what your card reader charges.</p>
+          <p class="muted">Fill in what each place charges you for a sale, and it comes off your profit.</p>
           <table class="materials channels"><thead><tr><th>Name</th><th>Fee (%)</th><th>Plus per sale (${esc(s.currency)})</th><th></th></tr></thead>
             <tbody id="channelRows">${s.channels.map(c => this.channelRow(c)).join('')}</tbody></table>
           <button type="button" class="btn" data-act="addChannel">+ Add place</button>
+        </section>
+        <section class="panel">
+          <h2>PayPal</h2>
+          <p class="muted">Lets a customer scan a code on the Sell screen and pay you the exact total. You need your own
+            <a href="https://www.paypal.com/paypalme/" target="_blank" rel="noopener">PayPal.Me link</a>. An email address does not work here.</p>
+          <div class="two">
+            <label>PayPal.Me link or name<input name="paypalName" value="${esc(s.paypal.name)}" placeholder="paypal.me/YourShop" autocomplete="off" spellcheck="false"></label>
+            <label>Currency code (optional)<input name="paypalCode" value="${esc(s.paypal.code)}" maxlength="3" pattern="[A-Za-z]{3}" title="Three letters, like CAD" placeholder="CAD" autocomplete="off"></label>
+            <label>PayPal fee (%)<input name="paypalPercent" type="number" min="0" max="100" step="any" value="${esc(s.paypal.percent || '')}" placeholder="0"></label>
+            <label>Plus per payment (${esc(s.currency)})<input name="paypalFixed" type="number" min="0" step="any" value="${esc(s.paypal.fixed || '')}" placeholder="0"></label>
+          </div>
+          <p class="hint">The fee only counts for sales paid with PayPal. Look up yours at PayPal, because it can change.</p>
+          ${s.paypal.name ? '<button type="button" class="btn" data-act="paypalSign">Save a sign to print</button>' : ''}
         </section>
       </form>
       <section class="panel form narrow">

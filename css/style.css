@@ -170,6 +170,10 @@ input[type=color] { padding: .25rem; cursor: pointer; }
 .cart-total { display: flex; justify-content: space-between; align-items: baseline; border-top: 2px solid var(--ink); padding-top: .6rem; }
 .cart-total strong { font-size: 2.2rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .cart p { margin: .2rem 0 .9rem; }
+.paypal-btn { width: 100%; min-height: 56px; margin-bottom: .6rem; }
+.qr { max-width: 340px; margin: .5rem auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.qr svg { display: block; }
+.qr-name { text-align: center; font-size: 1.15rem; margin: .4rem 0; overflow-wrap: anywhere; }
 .sale-done { width: 100%; min-height: 64px; font-size: 1.15rem; background: var(--green); border-color: var(--green); color: #fff; margin-bottom: .6rem; }
 .sale-done:hover { background: var(--green-dark); }
 
@@ -282,3 +286,6 @@ dialog::backdrop { background: rgb(20 32 45 / .45); }
 @media (max-width: 520px) {
   .two, .tiles { grid-template-columns: 1fr; }
 }
+
+/* PayPal pop-up: button text in the middle */
+dialog:has(.qr) .btn.big { justify-content: center; text-align: center; }
