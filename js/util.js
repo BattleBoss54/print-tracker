@@ -42,6 +42,9 @@ function formatMinutes(minutes) {
   return [h ? h + ' h' : '', m ? m + ' min' : ''].filter(Boolean).join(' ') || '–';
 }
 
+/* A number from an amount box; money is kept to the cent. */
+const cents = amount => Math.round((amount + Number.EPSILON) * 100) / 100;
+
 const formatDateTime = iso => new Date(iso).toLocaleString(undefined,
   { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 

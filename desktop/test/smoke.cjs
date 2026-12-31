@@ -50,8 +50,23 @@ const said = []; // everything the program wrote to its console
   assert.equal(saved.filaments[0].filamentId, 'bambu-10101-refill');
   assert.deepEqual(saved.partColors, [{ file: 'pyramid.stl', part: 'all', line: saved.filaments[0].id }]);
   assert.ok(fs.statSync(path.join(folder, 'thumbnail.png')).size > 1000, 'thumbnail');
-  assert.match(await page.innerText('#live .sum'), /\$1\.90/);
+  assert.match(await page.innerText('#live'), /\$1\.90/);
   assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'window is visible');
+  // Sell two of the five.
+  await page.click('[data-nav=sell]');
+  await page.click('[data-act=sellAdd]');
+  await page.click('[data-act=cartMore]');
+  await page.fill('[data-cart-price]', '7.50');
+  await page.click('[data-act=recordSale]');
+  await page.waitForFunction(() => !Library.hasUnsaved());
+  const [sold] = JSON.parse(fs.readFileSync(path.join(folder, 'product.json'), 'utf8')).sales;
+  assert.equal(sold.qty * sold.price, 15);
+  await page.click('[data-nav=sales]');
+  assert.match(await page.innerText('.tiles'), /\$15\.00/);
+  await page.click('[data-nav=list]');
+  assert.match(await page.innerText('.stock-line'), /3 in stock, 2 sold/);
+  await page.click('.card-link');
+
   await page.click('[data-act=delete]');
   await page.click('dialog .danger');
   await page.waitForSelector('.empty');

@@ -109,9 +109,12 @@ const Views = {
           ${s.cost.prices.map(o => `<div><dt>${this.priceLabel(o)}</dt><dd>${money(o.price)}</dd>
             <small>${o.profit === null ? '' : money(o.profit) + ' profit'}</small></div>`).join('')}
         </dl>
+        <p class="stock-line">${this.stockText(s)}</p>
         ${this.counter(product, s.done.all)}
       </article>`;
   },
+
+  stockText: s => `<strong class="${s.stock.onHand < 0 ? 'loss' : ''}">${s.stock.onHand.toLocaleString()}</strong> in stock${s.sales.items ? `, ${s.sales.items.toLocaleString()} sold` : ''}`,
 
   thumb: product => product.thumbUrl
     ? `<img class="thumb" src="${product.thumbUrl}" alt="">`
@@ -212,6 +215,7 @@ const Views = {
         <div><dt>This week</dt><dd>${s.done.week}</dd></div>
         <div><dt>This month</dt><dd>${s.done.month}</dd></div>
       </dl>
+      ${this.stockPanel(product, s)}
       <h2>Cost</h2>
       <table class="rows costs">
         ${c.filaments.map(f => `<tr class="${c.overridden ? 'replaced' : ''}"><th>${this.lineSwatch(f)}${esc((f.part ? f.part + ': ' : '') + filamentName(f))}
@@ -224,8 +228,7 @@ const Views = {
         <tr class="sum"><th>Cost per item</th><td>${money(c.perItem)}</td></tr>
         <tr class="sum"><th>Total for all ${s.done.all} done <small>${formatGrams(s.grams)} filament</small></th><td>${money(s.totalCost)}</td></tr>
       </table>
-      ${this.priceTable(c)}
-      ${s.totalProfit === null ? '' : `<p class="muted">Profit if all ${s.done.all} are sold at retail: <strong>${money(s.totalProfit)}</strong></p>`}`;
+      ${this.priceTable(c)}`;
   },
 
   perGram: amount => `${esc(Library.settings.currency)}${amount.toFixed(4).replace(/0{1,2}$/, '')}/g`,
@@ -244,7 +247,7 @@ const Views = {
     return `
       <div class="panel-head"><h2>History</h2><button class="btn small" data-act="logMany">Log several…</button></div>
       ${entries.length ? `<div class="history-scroll"><table class="rows history">
-        ${entries.map(h => `<tr><th>${esc(formatDateTime(h.at))}</th><td>+${h.qty}</td>
+        ${entries.map(h => `<tr><th>${esc(formatDateTime(h.at))}${h.variant ? ` <small>${esc(variantName(product.data, h.variant))}</small>` : ''}</th><td>+${h.qty}</td>
           <td><button class="btn small" data-act="removeEntry" data-entry="${esc(h.id)}" aria-label="Remove this entry">Remove</button></td></tr>`).join('')}
       </table></div>` : '<p class="muted">Nothing logged yet. Press + each time you finish an item.</p>'}`;
   },
@@ -288,6 +291,12 @@ const Views = {
               </table>
               <button type="button" class="btn" data-act="addFilamentLine">+ Add filament</button>
               <datalist id="partList"></datalist>
+            </section>
+            <section class="panel">
+              <h2>Colours you sell</h2>
+              <p class="muted">Optional. Add one line for each colour or version that you count separately, like Black, Rainbow or Glow.</p>
+              <table class="materials variants"><tbody id="variantRows">${data.variants.map(v => this.variantRow(v)).join('')}</tbody></table>
+              <button type="button" class="btn" data-act="addVariant">+ Add colour</button>
             </section>
             <section class="panel">
               <h2>3D files</h2>
@@ -352,6 +361,13 @@ const Views = {
     </tr>`;
   },
 
+  variantRow: (v = { id: newId(), name: '', hex: '' }) => `
+    <tr data-variant="${esc(v.id)}">
+      <td><input type="color" data-v="hex" aria-label="Colour sample" value="${esc(v.hex || '#4f86c6')}"></td>
+      <td><input data-v="name" aria-label="Colour name" value="${esc(v.name)}" autocomplete="off" placeholder="Rainbow"></td>
+      <td><button type="button" class="btn small" data-act="removeMaterial" aria-label="Remove colour">✕</button></td>
+    </tr>`,
+
   materialRow: (m = { name: '', costEach: '', qty: 1 }) => `
     <tr>
       <td><input data-m="name" aria-label="Material name" value="${esc(m.name)}" autocomplete="off"></td>
@@ -378,6 +394,7 @@ const Views = {
 
   dashboard() {
     const t = Costs.overall(Library.products, Library.settings);
+    const sold = Costs.salesTotals(Library.products.flatMap(p => p.data.sales));
     const rows = Library.products
       .map(p => ({ p, s: Costs.summary(p, Library.settings) }))
       .sort((a, b) => b.s.done.all - a.s.done.all || a.p.data.name.localeCompare(b.p.data.name));
@@ -389,20 +406,24 @@ const Views = {
       <div class="tiles">
         ${tile('Items made', t.items.toLocaleString(), `${Library.products.length} product${Library.products.length === 1 ? '' : 's'}`)}
         ${tile('Filament used', formatGrams(t.grams), t.minutes ? formatMinutes(t.minutes) + ' printing' : '')}
-        ${tile('Total cost', money(t.cost), t.hasProfit ? money(t.profit) + ' profit if all sold at retail' : '')}
+        ${tile('Cost of everything made', money(t.cost), '')}
       </div>
       <div class="tiles">
-        ${tile('Today', t.today.toLocaleString(), 'items')}${tile('This week', t.week.toLocaleString(), 'items')}${tile('This month', t.month.toLocaleString(), 'items')}
+        ${tile('Made today', t.today.toLocaleString(), 'items')}${tile('Made this week', t.week.toLocaleString(), 'items')}${tile('Made this month', t.month.toLocaleString(), 'items')}
+      </div>
+      <div class="tiles">
+        ${tile('In stock', t.onHand.toLocaleString(), 'items')}${tile('Sold', sold.items.toLocaleString(), money(sold.income) + ' income')}${tile('Profit from sales', money(sold.profit), '<a href="#/sales">See all sales</a>')}
       </div>
       <section class="panel scroll-x">
         <h2>By product</h2>
         <table class="data">
-          <thead><tr><th>Product</th><th>Done</th><th>Today</th><th>Week</th><th>Month</th><th>Filament</th><th>Cost each</th><th>Total cost</th><th>Profit at retail</th></tr></thead>
+          <thead><tr><th>Product</th><th>Done</th><th>Today</th><th>Week</th><th>Month</th><th>Filament</th><th>Cost each</th><th>Total cost</th><th>In stock</th><th>Sold</th><th>Profit</th></tr></thead>
           <tbody>${rows.map(({ p, s }) => `<tr>
             <th><a href="#/p/${encodeURIComponent(p.id)}">${esc(p.data.name)}</a></th>
             <td>${s.done.all}</td><td>${s.done.today}</td><td>${s.done.week}</td><td>${s.done.month}</td>
-            <td>${formatGrams(s.grams)}</td><td>${money(s.cost.perItem)}</td><td>${money(s.totalCost)}</td><td>${money(s.totalProfit)}</td></tr>`).join('')
-            || '<tr><td colspan="9" class="muted">No products yet.</td></tr>'}</tbody>
+            <td>${formatGrams(s.grams)}</td><td>${money(s.cost.perItem)}</td><td>${money(s.totalCost)}</td>
+            <td>${s.stock.onHand}</td><td>${s.sales.items}</td><td>${s.sales.items > s.sales.unknown ? money(s.sales.profit) : '–'}</td></tr>`).join('')
+            || '<tr><td colspan="11" class="muted">No products yet.</td></tr>'}</tbody>
         </table>
       </section>
       ${t.byFilament.size ? `<section class="panel"><h2>Filament used by colour</h2>
@@ -423,13 +444,34 @@ const Views = {
           <label>Electricity cost per printing hour (optional)<input name="electricity" type="number" min="0" step="any" value="${esc(s.electricityPerHour ?? '')}"></label>
           <label>Currency symbol<input name="currency" maxlength="5" value="${esc(s.currency)}"></label>
         </section>
+        <section class="panel">
+          <h2>Where you sell</h2>
+          <p class="muted">Fill in what each place charges you, and it comes off your profit. For card payments at a fair, use what your card reader charges.</p>
+          <table class="materials channels"><thead><tr><th>Name</th><th>Fee (%)</th><th>Plus per sale (${esc(s.currency)})</th><th></th></tr></thead>
+            <tbody id="channelRows">${s.channels.map(c => this.channelRow(c)).join('')}</tbody></table>
+          <button type="button" class="btn" data-act="addChannel">+ Add place</button>
+        </section>
       </form>
       <section class="panel form narrow">
         <h2>Library folder</h2>
         <p>Currently using <strong>${esc(Library.root.name)}</strong>.</p>
         <button class="btn" data-act="choose">Choose a different folder</button>
+      </section>
+      <section class="panel form narrow">
+        <h2>About</h2>
+        <p>Print Tracker is free, from PixelLoom. More tools for makers:
+          <a href="https://pixelloom.ca" target="_blank" rel="noopener">pixelloom.ca</a></p>
+        <p class="muted">Your products, prices and sales stay in your own Library folder. Nothing is sent to us.</p>
       </section>`;
   },
+
+  channelRow: (c = { name: '', percent: '', fixed: '' }) => `
+    <tr>
+      <td><input data-c="name" aria-label="Name" value="${esc(c.name)}" autocomplete="off"></td>
+      <td><input data-c="percent" aria-label="Fee in percent" type="number" min="0" max="100" step="any" value="${esc(c.percent || '')}" placeholder="0"></td>
+      <td><input data-c="fixed" aria-label="Fixed fee per sale" type="number" min="0" step="any" value="${esc(c.fixed || '')}" placeholder="0"></td>
+      <td><button type="button" class="btn small" data-act="removeRow" aria-label="Remove place">✕</button></td>
+    </tr>`,
 
   /* ---------- Filament catalogue ---------- */
 

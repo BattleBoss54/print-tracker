@@ -42,14 +42,49 @@ const Costs = {
     return { filaments, missing, filament, other, calculated, overridden, material, electricity, perItem, prices };
   },
 
-  /* How many were finished: ever, today, this week, this month. */
-  counts(history, now = new Date()) {
+  /* When today, this week and this month began. */
+  starts(now = new Date()) {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const week = new Date(today);
     week.setDate(week.getDate() - ((week.getDay() - WEEK_STARTS_ON + 7) % 7));
     const month = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { today, week, month };
+  },
+
+  /* How many were finished: ever, today, this week, this month. */
+  counts(history, now = new Date()) {
+    const { today, week, month } = this.starts(now);
     const since = start => history.reduce((sum, h) => sum + (new Date(h.at) >= start ? h.qty : 0), 0);
     return { all: history.reduce((sum, h) => sum + h.qty, 0), today: since(today), week: since(week), month: since(month) };
+  },
+
+  /* Items on hand = made - sold +/- corrections. byVariant has a row for each
+     variant, and one for "not said which" when there are any of those. */
+  stock(data) {
+    const count = variant => {
+      const mine = list => (variant === null ? list : list.filter(x => (data.variants.some(v => v.id === x.variant) ? x.variant : '') === variant));
+      const made = mine(data.history).reduce((sum, h) => sum + h.qty, 0);
+      const sold = mine(data.sales).reduce((sum, s) => sum + s.items, 0);
+      const other = mine(data.adjustments).reduce((sum, a) => sum + a.items, 0);
+      return { made, sold, other, onHand: made - sold + other };
+    };
+    const rows = [...data.variants, { id: '', name: 'Colour not set', hex: '' }].map(v => ({ ...v, ...count(v.id) }));
+    return { ...count(null), byVariant: data.variants.length ? rows.filter(r => r.id || r.made || r.sold || r.other) : [] };
+  },
+
+  /* Totals of a list of sale lines. Lines without a known cost count for
+     income but not for profit; `unknown` says how many items that is. */
+  salesTotals(lines) {
+    const t = { items: 0, income: 0, fees: 0, cost: 0, profit: 0, unknown: 0 };
+    for (const s of lines) {
+      const income = s.qty * s.price;
+      t.items += s.items;
+      t.income += income;
+      t.fees += s.fee;
+      if (s.cost === null) t.unknown += s.items;
+      else { t.cost += s.cost; t.profit += income - s.fee - s.cost; }
+    }
+    return t;
   },
 
   /* Everything the screens and the CSV need to know about one product. */
@@ -62,14 +97,14 @@ const Costs = {
       cost, done,
       grams: this.gramsPerItem(data) * done.all,
       totalCost: times(cost.perItem),
-      // The counter does not know how items were sold, so this assumes retail.
-      totalProfit: times(cost.prices.find(o => o.key === 'retail')?.profit ?? null),
+      stock: this.stock(data),
+      sales: this.salesTotals(data.sales),
     };
   },
 
   /* Totals over all products. `unpriced` lists the ones left out of the cost. */
   overall(products, settings) {
-    const total = { items: 0, today: 0, week: 0, month: 0, grams: 0, minutes: 0, cost: 0, profit: 0, hasProfit: false, unpriced: [], byFilament: new Map() };
+    const total = { items: 0, today: 0, week: 0, month: 0, grams: 0, minutes: 0, cost: 0, onHand: 0, unpriced: [], byFilament: new Map() };
     for (const product of products) {
       const s = this.summary(product, settings);
       total.items += s.done.all;
@@ -79,7 +114,7 @@ const Costs = {
       total.grams += s.grams;
       total.minutes += product.data.minutesPerItem * s.done.all;
       if (s.totalCost === null) { if (s.done.all) total.unpriced.push(product); } else total.cost += s.totalCost;
-      if (s.totalProfit !== null) { total.profit += s.totalProfit; total.hasProfit = true; }
+      total.onHand += s.stock.onHand;
       for (const f of product.data.filaments) {
         if (!f.grams || !s.done.all) continue;
         const key = filamentKey(f.type, f.color);
@@ -118,19 +153,28 @@ const Costs = {
         ...(o.pack ? [[`${o.label} items`, (p) => p.data.prices[o.key].qty]] : []),
         [`${o.label} profit`, (p, s) => money(s.cost.prices.find(x => x.key === o.key)?.profit ?? null)],
       ]),
-      ['Profit if all sold at retail', (p, s) => money(s.totalProfit)],
+      ['In stock', (p, s) => s.stock.onHand],
+      ['Sold', (p, s) => s.sales.items],
+      ['Sales income', (p, s) => money(s.sales.income)],
+      ['Selling fees', (p, s) => money(s.sales.fees)],
+      ['Profit from sales', (p, s) => money(s.sales.profit)],
     ];
+    const rows = [columns.map(([title]) => title)];
+    for (const p of products) {
+      const s = this.summary(p, settings);
+      rows.push(columns.map(([, value]) => value(p, s)));
+    }
+    return this.toCsv(rows);
+  },
+
+  /* rows: list of lists -> the text of a CSV file. */
+  toCsv(rows) {
     const cell = value => {
       let text = String(value ?? '');
       // Text starting with = + - @ would run as a formula in Excel.
       if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = "'" + text;
       return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
-    const rows = [columns.map(([title]) => title)];
-    for (const p of products) {
-      const s = this.summary(p, settings);
-      rows.push(columns.map(([, value]) => value(p, s)));
-    }
     // The first character tells Excel that the file is UTF-8.
     return '\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
   },

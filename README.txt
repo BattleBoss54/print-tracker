@@ -33,7 +33,7 @@ SHARE IT
 WHAT IS IN THE LIBRARY
   Library/settings.json              electricity, currency
   Library/filaments.json             filament catalogue with prices and weights
-  Library/<product>/product.json     details, extra materials, history
+  Library/<product>/product.json     details, extra materials, history, sales
   Library/<product>/*.stl .3mf .step the 3D files
   Library/<product>/thumbnail.png    picture made by the app
   Renaming a product in the app does not rename its folder.
@@ -60,6 +60,7 @@ THE CODE
   js/model-files.js  reads STL, 3MF and STEP files
   js/viewer.js     3D preview and thumbnails
   js/views.js      the HTML of every screen
+  js/sales.js      stock, the Sell screen and the Sales screen
   js/app.js        screen switching and what each button does
 
   To add another price next to Retail and Kids pack: add a line to

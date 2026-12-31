@@ -23,6 +23,8 @@ const IMPORT_TYPES = /\.(stl|3mf|step|stp|gcode|png|jpe?g|txt|md|pdf)$/i;
 const DEFAULT_SETTINGS = {
   currency: '$',
   electricityPerHour: null,
+  // Where things are sold. Fees start at 0: they differ and change too often.
+  channels: ['Craft fair', 'Online', 'Wholesale'].map(name => ({ name, percent: 0, fixed: 0 })),
 };
 
 const Library = {
@@ -226,8 +228,8 @@ const Library = {
 
   /* ---------- Finished items ---------- */
 
-  addDone(product, qty = 1, when = new Date()) {
-    const entry = { id: newId(), at: when.toISOString(), qty };
+  addDone(product, qty = 1, when = new Date(), variant = '') {
+    const entry = { id: newId(), at: when.toISOString(), qty, variant };
     return this.change(product, data => {
       data.history.push({ ...entry });
       data.history.sort((a, b) => a.at.localeCompare(b.at));
@@ -244,6 +246,26 @@ const Library = {
   },
   removeEntry(product, entryId) {
     return this.change(product, data => { data.history = data.history.filter(h => h.id !== entryId); });
+  },
+
+  /* ---------- Stock and sales ----------
+     A sale can hold several products. Each product keeps its own lines, and
+     lines of one sale share the same `sale` id. */
+
+  addSaleLines(product, lines) {
+    return this.change(product, data => { data.sales.push(...structuredClone(lines)); data.sales.sort((a, b) => a.at.localeCompare(b.at)); });
+  },
+  removeSale(saleId) {
+    const involved = this.products.filter(p => p.data.sales.some(s => s.sale === saleId));
+    return Promise.all(involved.map(p => this.change(p, data => { data.sales = data.sales.filter(s => s.sale !== saleId); })));
+  },
+  /* items: + for found, - for given away, broken or lost. */
+  adjustStock(product, items, reason, variant = '') {
+    const entry = { id: newId(), at: new Date().toISOString(), items, reason, variant };
+    return this.change(product, data => { data.adjustments.push({ ...entry }); });
+  },
+  removeAdjustment(product, id) {
+    return this.change(product, data => { data.adjustments = data.adjustments.filter(a => a.id !== id); });
   },
 
   /* ---------- Creating, files, deleting ---------- */
@@ -344,7 +366,7 @@ const Library = {
   },
 
   async importProduct({ data, files }, keepHistory) {
-    const product = await this.create({ ...data, history: keepHistory ? data.history : [] });
+    const product = await this.create(keepHistory ? data : { ...data, history: [], sales: [], adjustments: [] });
     await this.saveFiles(product, files);
     return product;
   },
@@ -403,8 +425,25 @@ function normalizeProduct(raw) {
     }])),
     history: list(raw.history)
       .filter(h => !Number.isNaN(Date.parse(h.at)) && Math.floor(h.qty) > 0)
-      .map(h => ({ id: text(h.id) || newId(), at: new Date(h.at).toISOString(), qty: Math.floor(h.qty) }))
+      .map(h => ({ id: text(h.id) || newId(), at: new Date(h.at).toISOString(), qty: Math.floor(h.qty), variant: text(h.variant) }))
       .sort((a, b) => a.at.localeCompare(b.at)),
+    // Colours or versions that are counted and sold separately. A variant ''
+    // in the lists below means: not said which one.
+    variants: list(raw.variants).map((v, i) => ({ id: text(v.id) || `variant-${i + 1}`, name: text(v.name).trim(), hex: /^#[0-9a-f]{6}$/i.test(v.hex) ? v.hex : '' })).filter(v => v.name),
+    // One line per product in a sale. price is for one pack (or one item);
+    // fee and cost are for the whole line and stay as they were on that day.
+    // cost: null = the cost was not known.
+    sales: list(raw.sales)
+      .filter(s => !Number.isNaN(Date.parse(s.at)) && Math.floor(s.qty) > 0 && Math.floor(s.items) > 0)
+      .map(s => ({
+        id: text(s.id) || newId(), sale: text(s.sale) || newId(), at: new Date(s.at).toISOString(), option: text(s.option), variant: text(s.variant),
+        qty: Math.floor(s.qty), items: Math.floor(s.items), price: toNumber(s.price) ?? 0, fee: toNumber(s.fee) ?? 0, cost: toNumber(s.cost), channel: text(s.channel),
+      }))
+      .sort((a, b) => a.at.localeCompare(b.at)),
+    // Items that left or came back without a sale.
+    adjustments: list(raw.adjustments)
+      .filter(a => !Number.isNaN(Date.parse(a.at)) && Number.isInteger(a.items) && a.items !== 0)
+      .map(a => ({ id: text(a.id) || newId(), at: new Date(a.at).toISOString(), items: a.items, reason: text(a.reason), variant: text(a.variant) })),
     createdAt: text(raw.createdAt),
     updatedAt: text(raw.updatedAt),
   };
@@ -412,10 +451,18 @@ function normalizeProduct(raw) {
 
 const isAngle = view => [view?.eye, view?.target].every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
 
+function normalizeChannels(raw) {
+  if (!Array.isArray(raw)) return structuredClone(DEFAULT_SETTINGS.channels); // settings from before sales existed
+  const seen = new Set();
+  return raw.map(c => ({ name: String(c?.name ?? '').trim(), percent: Math.min(100, toNumber(c?.percent) ?? 0), fixed: toNumber(c?.fixed) ?? 0 }))
+    .filter(c => c.name && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()));
+}
+
 function normalizeSettings(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('not settings');
   return {
     currency: String(raw.currency ?? '$').slice(0, 5) || '$',
     electricityPerHour: toNumber(raw.electricityPerHour),
+    channels: normalizeChannels(raw.channels),
   };
 }

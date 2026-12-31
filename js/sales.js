@@ -1,0 +1,295 @@
+/* sales.js: stock, the Sell screen and the Sales screen.
+   How a sale is stored is explained at normalizeProduct() in library.js. */
+'use strict';
+
+/* What is in the hand-basket right now: { id, product (id), option, variant,
+   qty, price }. Kept until it is recorded or cleared. */
+let cart = [];
+const sellState = { channel: null, search: '' };
+const salesState = { period: 'month' };
+
+const PERIODS = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['all', 'All time']];
+const REASONS = ['Given away', 'Broken or lost', 'Kept for display'];
+
+const variantName = (data, id) => (id ? data.variants.find(v => v.id === id)?.name ?? 'Removed colour' : '');
+const optionOf = key => PRICE_OPTIONS.find(o => o.key === key) ?? { key, label: 'Other' };
+const packSize = (data, option) => data.prices[option]?.qty ?? 1;
+
+/* Ask which colour. '' = this product has none, null = cancelled. */
+async function askVariant(product, title) {
+  const { variants } = product.data;
+  if (!variants.length) return '';
+  const stock = new Map(Costs.stock(product.data).byVariant.map(r => [r.id, r.onHand]));
+  const { value } = await ask({
+    title, body: `<p class="muted">${esc(product.data.name)}</p>`,
+    buttons: [{ label: 'Cancel', value: false }, ...variants.map(v => ({ label: `${v.name} (${stock.get(v.id) ?? 0} in stock)`, value: v.id, kind: 'big' }))],
+  });
+  return value || null;
+}
+
+const variantSelect = product => (product.data.variants.length ? `<label>Colour<select name="variant">
+  ${product.data.variants.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('')}<option value="">Not set</option></select></label>` : '');
+
+/* ==================== Screens ==================== */
+
+Object.assign(Views, {
+
+  /* On the product page: what is on hand, per colour. */
+  stockPanel(product, s) {
+    const { stock, sales } = s;
+    const corrections = product.data.adjustments;
+    return `
+      <div class="panel-head stock-head"><h2>Stock</h2>
+        <span><button class="btn small" data-act="adjustStock">Correct stock…</button></span></div>
+      <table class="rows costs">
+        ${stock.byVariant.map(v => `<tr><th>${v.id ? swatch([v.hex]) : swatch([])}${esc(v.name)} <small>${v.made} made, ${v.sold} sold</small></th>
+          <td class="${v.onHand < 0 ? 'loss' : ''}">${v.onHand}</td></tr>`).join('')}
+        <tr class="sum"><th>In stock <small>${stock.made} made, ${stock.sold} sold${stock.other ? `, ${stock.other > 0 ? '+' : '−'}${Math.abs(stock.other)} corrected` : ''}</small></th>
+          <td class="${stock.onHand < 0 ? 'loss' : ''}">${stock.onHand}</td></tr>
+        ${sales.items ? `<tr><th>Income from sales <small>after ${money(sales.fees)} in fees</small></th><td>${money(sales.income - sales.fees)}</td></tr>
+        <tr class="${sales.profit < 0 ? 'loss' : 'gain'}"><th>Profit from sales${sales.unknown ? ` <small>without ${sales.unknown} of unknown cost</small>` : ''}</th><td>${money(sales.profit)}</td></tr>` : ''}
+      </table>
+      ${stock.onHand < 0 ? '<p class="hint loss">More sold than made. Log the missing ones with + or correct the stock.</p>' : ''}
+      ${corrections.length ? `<details class="corrections"><summary>${corrections.length} correction${corrections.length === 1 ? '' : 's'}</summary>
+        <table class="rows">${corrections.toReversed().map(a => `<tr><th>${esc(formatDateTime(a.at))}<br><small>${esc([a.reason, variantName(product.data, a.variant)].filter(Boolean).join(', '))}</small></th>
+          <td>${a.items > 0 ? '+' : '−'}${Math.abs(a.items)}</td><td><button class="btn small" data-act="removeAdjustment" data-entry="${esc(a.id)}">Remove</button></td></tr>`).join('')}</table></details>` : ''}`;
+  },
+
+  /* ---------- Sell ---------- */
+
+  sell() {
+    const { channels } = Library.settings;
+    if (!channels.some(c => c.name === sellState.channel)) sellState.channel = channels[0]?.name ?? '';
+    return `
+      <div class="page-head"><h1>Sell</h1>
+        <label class="inline">Where<select id="sellChannel">${channels.map(c => `<option ${c.name === sellState.channel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') || '<option value="">Not set</option>'}</select></label>
+        <label class="inline"><span class="sr">Search</span><input type="search" id="sellSearch" value="${esc(sellState.search)}" placeholder="Search products"></label>
+      </div>
+      <div class="sell">
+        <div id="sellGrid" class="sell-grid">${this.sellGrid()}</div>
+        <section class="panel cart" id="cart" aria-live="polite">${this.cart()}</section>
+      </div>`;
+  },
+
+  sellGrid() {
+    if (!Library.products.length) return '<div class="empty"><h2>Nothing to sell yet</h2><p>Add a product first.</p></div>';
+    const words = sellState.search.toLowerCase().split(/\s+/).filter(Boolean);
+    return Library.products
+      .filter(p => words.every(w => [p.data.name, ...p.data.variants.map(v => v.name)].join(' ').toLowerCase().includes(w)))
+      .sort((a, b) => a.data.name.localeCompare(b.data.name, undefined, { numeric: true }))
+      .map(p => {
+        const priced = PRICE_OPTIONS.filter(o => p.data.prices[o.key].price !== null);
+        const { onHand } = Costs.stock(p.data);
+        return `<article class="sell-card" data-id="${esc(p.id)}">
+          ${this.thumb(p)}
+          <h2>${esc(p.data.name)}</h2>
+          <p class="muted ${onHand < 1 ? 'loss' : ''}">${onHand} in stock</p>
+          <div class="sell-buttons">
+            ${priced.map(o => `<button class="btn primary big" data-act="sellAdd" data-option="${o.key}">
+              <span>${esc(this.priceLabel({ ...o, qty: p.data.prices[o.key].qty }))}</span><strong>${money(p.data.prices[o.key].price)}</strong></button>`).join('')
+              || '<button class="btn big" data-act="sellAdd" data-option="retail"><span>Add, no price set</span></button>'}
+          </div></article>`;
+      }).join('') || '<div class="empty"><h2>Nothing matches</h2></div>';
+  },
+
+  cart() {
+    if (!cart.length) return '<h2>This sale</h2><p class="muted">Press a price to add something.</p>';
+    const t = cartTotals();
+    return `
+      <h2>This sale</h2>
+      <ul class="cart-lines">${t.lines.map(l => `
+        <li data-line="${esc(l.id)}">
+          <div><strong>${esc(l.name)}</strong><br><small>${esc([variantName(l.data, l.variant), this.priceLabel({ ...optionOf(l.option), qty: packSize(l.data, l.option) })].filter(Boolean).join(', '))}
+            ${l.short ? ` <em class="check">only ${Math.max(0, l.onHand)} in stock</em>` : ''}</small></div>
+          <div class="cart-numbers">
+            <button class="btn small" data-act="cartLess" aria-label="One less">−</button><b>${l.qty}</b><button class="btn small" data-act="cartMore" aria-label="One more">+</button>
+            <label><span class="sr">Price each</span><input type="number" min="0" step="any" data-cart-price value="${l.price}"></label>
+          </div>
+        </li>`).join('')}</ul>
+      <div class="cart-total"><span>Total</span><strong id="cartTotal">${money(t.income)}</strong></div>
+      <p class="muted" id="cartNote">${this.cartNote(t)}</p>
+      <button class="btn sale-done" data-act="recordSale">Record sale</button>
+      <button class="btn" data-act="clearCart">Clear</button>`;
+  },
+
+  cartNote: t => [t.fee ? `${money(t.fee)} fees` : '', t.unknown ? 'profit not known: a filament price is missing' : `${money(t.profit)} profit`].filter(Boolean).join(', '),
+
+  /* ---------- Sales ---------- */
+
+  sales() {
+    const all = Library.products.flatMap(p => p.data.sales.map(s => ({ ...s, product: p })));
+    const start = Costs.starts()[salesState.period];
+    const lines = all.filter(s => !start || new Date(s.at) >= start);
+    const t = Costs.salesTotals(lines);
+    const tile = (label, value, note = '') => `<div class="tile"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
+    const group = key => {
+      const groups = new Map();
+      for (const l of lines) (groups.get(key(l)) ?? groups.set(key(l), []).get(key(l))).push(l);
+      return [...groups].map(([k, ls]) => ({ k, ls, t: Costs.salesTotals(ls) }));
+    };
+    const table = (title, first, rows) => `<section class="panel scroll-x"><h2>${title}</h2><table class="data">
+      <thead><tr><th>${first}</th><th>Items</th><th>Income</th><th>Fees</th><th>Cost</th><th>Profit</th></tr></thead>
+      ${rows.map(r => `<tr><th>${r.label}</th><td>${r.t.items}</td><td>${money(r.t.income)}</td><td>${money(r.t.fees)}</td>${r.t.unknown === r.t.items ? '<td>–</td><td>–</td>' : `<td>${money(r.t.cost)}</td>
+        <td class="${r.t.profit < 0 ? 'loss' : 'gain'}">${money(r.t.profit)}</td>`}</tr>`).join('')}</table></section>`;
+    const SHOWN = 200;
+    const sales = group(l => l.sale).sort((a, b) => b.ls[0].at.localeCompare(a.ls[0].at));
+    return `
+      <div class="page-head"><h1>Sales</h1>
+        <div class="periods" role="group" aria-label="Period">${PERIODS.map(([key, label]) => `<button class="btn ${key === salesState.period ? 'on' : ''}" data-act="period" data-period="${key}" aria-pressed="${key === salesState.period}">${label}</button>`).join('')}</div>
+        <button class="btn" data-act="salesCsv">Export CSV</button>
+        <a class="btn primary" href="#/sell">New sale</a>
+      </div>
+      ${!lines.length ? `<div class="empty"><h2>No sales ${all.length ? 'in this period' : 'yet'}</h2><p>${all.length ? 'Pick a longer period.' : 'Go to Sell, press the prices of what you sold, then Record sale.'}</p></div>` : `
+      <div class="tiles">
+        ${tile('Income', money(t.income), `${t.items.toLocaleString()} item${t.items === 1 ? '' : 's'} in ${sales.length} sale${sales.length === 1 ? '' : 's'}`)}
+        ${tile('Fees and item cost', money(t.fees + t.cost), `${money(t.fees)} fees, ${money(t.cost)} to make`)}
+        ${tile('Profit', money(t.profit), t.unknown ? `without ${t.unknown} item${t.unknown === 1 ? '' : 's'} of unknown cost` : '')}
+      </div>
+      ${table('Best sellers', 'Product', group(l => l.product.id).sort((a, b) => b.t.items - a.t.items)
+        .map(g => ({ t: g.t, label: `<a href="#/p/${encodeURIComponent(g.k)}">${esc(g.ls[0].product.data.name)}</a>` })))}
+      ${table('By place', 'Where', group(l => l.channel || 'Not set').sort((a, b) => b.t.income - a.t.income).map(g => ({ t: g.t, label: esc(g.k) })))}
+      <section class="panel"><h2>All sales</h2>
+        <table class="rows sale-list">${sales.slice(0, SHOWN).map(g => `<tr>
+          <th>${esc(formatDateTime(g.ls[0].at))}<br><small>${esc(g.ls[0].channel)}</small></th>
+          <td>${g.ls.map(l => esc(`${l.qty} × ${l.product.data.name}${l.variant ? ` (${variantName(l.product.data, l.variant)})` : ''}${optionOf(l.option).pack ? `, ${optionOf(l.option).label.toLowerCase()}` : ''}`)).join('<br>')}</td>
+          <td><strong>${money(g.t.income)}</strong><br><small>${g.t.unknown ? '' : money(g.t.profit) + ' profit'}</small></td>
+          <td><button class="btn small" data-act="removeSale" data-sale="${esc(g.k)}" aria-label="Undo this sale">Undo</button></td></tr>`).join('')}</table>
+        ${sales.length > SHOWN ? `<p class="muted">Showing the newest ${SHOWN}. Export CSV has them all.</p>` : ''}
+      </section>`}`;
+  },
+});
+
+/* ==================== Sums for the sale in hand ==================== */
+
+/* Adds names, stock, fees and cost to the lines of the cart. The fee per sale
+   is spread over the lines by how much each one brings in. */
+function cartTotals() {
+  const channel = Library.settings.channels.find(c => c.name === sellState.channel) ?? { percent: 0, fixed: 0 };
+  const lines = cart.map(l => ({ ...l, data: Library.get(l.product)?.data })).filter(l => l.data);
+  const income = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
+  const fee = income ? cents((income * channel.percent) / 100 + channel.fixed) : 0;
+  let feeLeft = fee; // the last line takes what is left, so that the cents add up
+  let cost = 0;
+  let unknown = false;
+  for (const l of lines) {
+    l.name = l.data.name;
+    l.items = l.qty * packSize(l.data, l.option);
+    l.fee = income ? cents(l === lines.at(-1) ? feeLeft : (fee * l.qty * l.price) / income) : 0;
+    feeLeft -= l.fee;
+    const { perItem } = Costs.perItem(l.data, Library.settings);
+    l.cost = perItem === null ? null : perItem * l.items;
+    if (l.cost === null) unknown = true; else cost += l.cost;
+    // Everything of this product and colour in the cart counts together.
+    const wanted = lines.filter(o => o.product === l.product && o.variant === l.variant).reduce((sum, o) => sum + o.qty * packSize(o.data, o.option), 0);
+    const stock = Costs.stock(l.data);
+    l.onHand = l.variant ? stock.byVariant.find(v => v.id === l.variant)?.onHand ?? 0 : stock.onHand;
+    l.short = wanted > l.onHand;
+  }
+  return { lines, income, fee, cost, unknown, profit: income - fee - cost };
+}
+
+function drawCart() {
+  if (current.name === 'sell') $('#cart').innerHTML = Views.cart();
+}
+
+/* Boxes on these screens. Returns true when it was one of them. */
+function salesInput(target) {
+  if (target.id === 'sellChannel') { sellState.channel = target.value; drawCart(); return true; }
+  if (target.id === 'sellSearch') { sellState.search = target.value; $('#sellGrid').innerHTML = Views.sellGrid(); return true; }
+  if (target.matches('[data-cart-price]')) {
+    const line = cart.find(l => l.id === target.closest('[data-line]').dataset.line);
+    line.price = cents(toNumber(target.value) ?? 0);
+    const t = cartTotals(); // only the totals, so that the box keeps the cursor
+    $('#cartTotal').textContent = formatMoney(t.income, Library.settings.currency);
+    $('#cartNote').innerHTML = Views.cartNote(t);
+    return true;
+  }
+  return false;
+}
+
+/* ==================== Buttons ==================== */
+
+const cartLine = button => cart.find(l => l.id === button.closest('[data-line]').dataset.line);
+
+const salesActions = {
+  sellAdd: async (product, button) => {
+    const { option } = button.dataset;
+    const variant = await askVariant(product, 'Which colour did you sell?');
+    if (variant === null) return;
+    const same = cart.find(l => l.product === product.id && l.option === option && l.variant === variant);
+    if (same) same.qty++;
+    else cart.push({ id: newId(), product: product.id, option, variant, qty: 1, price: product.data.prices[option].price ?? 0 });
+    drawCart();
+  },
+  cartMore: (product, button) => { cartLine(button).qty++; drawCart(); },
+  cartLess: (product, button) => {
+    const line = cartLine(button);
+    if (--line.qty < 1) cart = cart.filter(l => l !== line);
+    drawCart();
+  },
+  clearCart: () => { cart = []; drawCart(); },
+
+  recordSale: async (product, button) => {
+    button.disabled = true; // a double click must not sell twice
+    const t = cartTotals();
+    const sale = newId();
+    const at = new Date().toISOString();
+    let failed = null;
+    for (const p of Library.products) {
+      const mine = t.lines.filter(l => l.product === p.id);
+      if (!mine.length) continue;
+      try {
+        await Library.addSaleLines(p, mine.map(l => ({
+          id: l.id, sale, at, option: l.option, variant: l.variant, qty: l.qty, items: l.items, price: l.price, fee: l.fee, cost: l.cost, channel: sellState.channel ?? '',
+        })));
+        cart = cart.filter(l => l.product !== p.id); // what is saved leaves the cart
+      } catch (error) { failed = error; }
+    }
+    if (current.name === 'sell') { $('#sellGrid').innerHTML = Views.sellGrid(); drawCart(); }
+    if (failed) throw new Error('Not everything was saved. What is left in the sale was not recorded. ' + failed.message);
+    toast(`Sold for ${formatMoney(t.income, Library.settings.currency)}`);
+  },
+
+  period: (product, button) => { salesState.period = button.dataset.period; view.innerHTML = Views.sales(); },
+  removeSale: async (product, button) => {
+    const { value } = await ask({ title: 'Undo this sale?', body: '<p>It is removed from your sales, and the items go back into stock.</p>',
+      buttons: [{ label: 'Keep it', value: false }, { label: 'Undo sale', value: true, kind: 'danger' }] });
+    if (!value) return;
+    await Library.removeSale(button.dataset.sale);
+    if (current.name === 'sales') view.innerHTML = Views.sales();
+  },
+  salesCsv: () => {
+    const start = Costs.starts()[salesState.period];
+    const money2 = n => (n === null ? '' : n.toFixed(2));
+    const rows = [['Date', 'Where', 'Product', 'Colour', 'Sold as', 'Quantity', 'Items', 'Price each', 'Income', 'Fees', 'Cost to make', 'Profit', 'Sale number']];
+    const lines = Library.products.flatMap(p => p.data.sales.map(s => ({ ...s, data: p.data }))).filter(s => !start || new Date(s.at) >= start).sort((a, b) => a.at.localeCompare(b.at));
+    for (const s of lines) {
+      const income = s.qty * s.price;
+      rows.push([toLocalInput(new Date(s.at)).replace('T', ' '), s.channel, s.data.name, variantName(s.data, s.variant), optionOf(s.option).label, s.qty, s.items,
+        money2(s.price), money2(income), money2(s.fee), money2(s.cost), money2(s.cost === null ? null : income - s.fee - s.cost), s.sale.slice(0, 8)]);
+    }
+    downloadBlob(new Blob([Costs.toCsv(rows)], { type: 'text/csv;charset=utf-8' }), `print-tracker sales ${toLocalInput(new Date()).slice(0, 10)}.csv`);
+  },
+
+  adjustStock: async product => {
+    const { value, form: answers } = await ask({
+      title: 'Correct stock',
+      body: `${variantSelect(product)}
+        <label>What happened?<select name="reason">${REASONS.map(r => `<option>${r}</option>`).join('')}<option value="count">I counted what I have</option></select></label>
+        <label>How many items?<input type="number" name="qty" min="0" step="1" value="1" required></label>
+        <p class="hint">For a count, fill in how many are really there. The app works out the difference.</p>`,
+      buttons: [{ label: 'Cancel', value: false }, { label: 'Save', value: true, kind: 'primary' }],
+    });
+    if (!value) return;
+    const variant = answers.get('variant') ?? '';
+    const qty = Math.floor(Number(answers.get('qty')));
+    if (!(qty >= 0)) throw new Error('Fill in a number.');
+    const counted = answers.get('reason') === 'count';
+    const stock = Costs.stock(product.data);
+    const now = product.data.variants.length ? stock.byVariant.find(v => v.id === variant)?.onHand ?? 0 : stock.onHand;
+    const change = counted ? qty - now : -qty;
+    if (!change) { toast(counted ? 'That is what the app already has' : 'Nothing to change'); return; }
+    await Library.adjustStock(product, change, counted ? 'Counted' : answers.get('reason'), variant);
+  },
+  removeAdjustment: (product, button) => Library.removeAdjustment(product, button.dataset.entry),
+};

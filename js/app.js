@@ -1,5 +1,6 @@
 /* app.js: starts the app, switches screens and handles every button.
-   Addresses: #/  #/new  #/p/<id>  #/edit/<id>  #/dashboard  #/settings */
+   Addresses: #/  #/new  #/p/<id>  #/edit/<id>  #/sell  #/sales  #/dashboard
+   #/filaments  #/settings. The Sell and Sales screens are in sales.js. */
 'use strict';
 
 const view = $('#view');
@@ -37,6 +38,8 @@ function route() {
   else if (next.name === 'new') openForm(null);
   else if (next.name === 'edit') openForm(product);
   else if (next.name === 'dashboard') view.innerHTML = Views.dashboard();
+  else if (next.name === 'sell') view.innerHTML = Views.sell();
+  else if (next.name === 'sales') view.innerHTML = Views.sales();
   else if (next.name === 'filaments') {
     const wanted = Catalog.get(next.id);
     if (wanted) Object.assign(catalogSearch, { text: [wanted.line, wanted.color].join(' '), check: false });
@@ -46,7 +49,7 @@ function route() {
   else if (next.name === 'settings') { view.innerHTML = Views.settings(); form = { dirty: false }; }
   else view.innerHTML = Views.list(filter);
 
-  const tab = ['dashboard', 'filaments', 'settings'].includes(next.name) ? next.name : 'list';
+  const tab = ['sell', 'sales', 'dashboard', 'filaments', 'settings'].includes(next.name) ? next.name : 'list';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === tab));
   document.title = (product ? product.data.name + ' · ' : '') + 'Print Tracker';
   window.scrollTo(0, 0);
@@ -131,12 +134,12 @@ async function rereadLibrary() {
 
 // Coming back to this window: pick up what others changed in the meantime.
 document.addEventListener('visibilitychange', () => {
-  const quiet = ['list', 'dashboard', 'filaments'].includes(current.name) && !$('#dialog').open;
+  const quiet = ['list', 'sales', 'dashboard', 'filaments'].includes(current.name) && !$('#dialog').open;
   if (!document.hidden && Library.root && quiet && Date.now() - lastRead > 60000) attempt(rereadLibrary);
 });
 
 window.addEventListener('beforeunload', event => {
-  if (form?.dirty || Library.hasUnsaved()) event.preventDefault();
+  if (form?.dirty || cart.length || Library.hasUnsaved()) event.preventDefault();
 });
 
 /* ==================== 3D model and thumbnails ==================== */
@@ -287,6 +290,9 @@ function readForm() {
       costEach: toNumber($('[data-m=costEach]', row).value) ?? 0,
       qty: toNumber($('[data-m=qty]', row).value) ?? 0,
     })).filter(m => m.name || m.costEach),
+    variants: $$('#variantRows tr').map(row => ({
+      id: row.dataset.variant, name: $('[data-v=name]', row).value.trim(), hex: $('[data-v=hex]', row).value,
+    })).filter(v => v.name),
     materialCostOverride: toNumber(value('override')),
     prices: Object.fromEntries(PRICE_OPTIONS.map(({ key, pack }) => [key, {
       price: toNumber(value('price-' + key)),
@@ -378,6 +384,7 @@ async function saveSettings() {
   await Library.saveSettings({
     currency: $('[name=currency]').value.trim(),
     electricityPerHour: $('[name=electricity]').value,
+    channels: $$('#channelRows tr').map(row => ({ name: $('[data-c=name]', row).value, percent: $('[data-c=percent]', row).value, fixed: $('[data-c=fixed]', row).value })),
   });
   form.dirty = false;
   toast('Settings saved');
@@ -466,6 +473,7 @@ async function importZip(file) {
    `product` is the one the button belongs to, if any. */
 
 const actions = {
+  ...salesActions,
   choose: () => chooseLibrary(),
   reopen: () => reopenLibrary(),
   new: () => { location.hash = '#/new'; },
@@ -476,7 +484,9 @@ const actions = {
   },
 
   plus: async product => {
-    const saved = Library.addDone(product);
+    const variant = await askVariant(product, 'Which colour did you finish?');
+    if (variant === null) return;
+    const saved = Library.addDone(product, 1, new Date(), variant);
     refreshProduct(product);
     await saved;
   },
@@ -494,6 +504,7 @@ const actions = {
     const { value, form: answers } = await ask({
       title: 'Log several items',
       body: `<label>How many?<input type="number" name="qty" min="1" step="1" value="10" required></label>
+             ${variantSelect(product)}
              <label>Finished at<input type="datetime-local" name="when" value="${toLocalInput(new Date())}" required></label>`,
       buttons: [{ label: 'Cancel', value: false }, { label: 'Add to history', value: true, kind: 'primary' }],
     });
@@ -501,7 +512,7 @@ const actions = {
     const when = new Date(answers.get('when'));
     if (!value) return;
     if (!(qty > 0) || Number.isNaN(when.getTime())) throw new Error('Fill in a number of 1 or more and a date.');
-    await Library.addDone(product, qty, when);
+    await Library.addDone(product, qty, when, answers.get('variant') ?? '');
   },
 
   edit: product => { location.hash = '#/edit/' + encodeURIComponent(product.id); },
@@ -541,6 +552,15 @@ const actions = {
     $('#filamentLines').insertAdjacentHTML('beforeend', Views.filamentLine());
     $('#filamentLines tr:last-child input').focus();
   },
+  addVariant: () => {
+    $('#variantRows').insertAdjacentHTML('beforeend', Views.variantRow());
+    $('#variantRows tr:last-child [data-v=name]').focus();
+  },
+  addChannel: () => {
+    $('#channelRows').insertAdjacentHTML('beforeend', Views.channelRow());
+    $('#channelRows tr:last-child input').focus();
+  },
+  removeRow: (product, button) => { button.closest('tr').remove(); form.dirty = true; },
   addMaterial: () => {
     $('#materialRows').insertAdjacentHTML('beforeend', Views.materialRow());
     $('#materialRows tr:last-child input').focus();
@@ -580,6 +600,7 @@ view.addEventListener('input', event => {
   // Typing in the filament box is a search, not a change; `isTrusted` is false
   // for the event that the picker sends after a choice.
   else if (event.target.matches('[data-pick]') && event.isTrusted) { Picker.open(event.target); Picker.draw(value); }
+  else if (salesInput(event.target)) { /* handled in sales.js */ }
   else if (id === 'modelSelect') showModel(Library.get(current.id), value);
   else if (id === 'modelInput') { attachModels(event.target.files); event.target.value = ''; }
   else if (form) { form.dirty = true; if ($('#productForm')) updateForm(); }
