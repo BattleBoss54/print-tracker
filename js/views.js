@@ -312,7 +312,7 @@ const Views = {
             </section>
             <section class="panel">
               <h2>Colours you sell</h2>
-              <p class="muted">Optional. Add one line for each colour or version that you count separately, like Black, Rainbow or Glow.</p>
+              <p class="muted">Optional. Add one line for each colour or version that you count separately, like Black, Rainbow or Glow. Pick a filament when a colour is printed in another one than the first line above.</p>
               <table class="materials variants"><tbody id="variantRows">${data.variants.map(v => this.variantRow(v)).join('')}</tbody></table>
               <button type="button" class="btn" data-act="addVariant">+ Add colour</button>
             </section>
@@ -383,6 +383,7 @@ const Views = {
     <tr data-variant="${esc(v.id)}">
       <td><input type="color" data-v="hex" aria-label="Colour sample" value="${esc(v.hex || '#5aa9a2')}"></td>
       <td><input data-v="name" aria-label="Colour name" value="${esc(v.name)}" autocomplete="off" placeholder="Rainbow"></td>
+      <td class="pick-cell"><span>${swatch(Catalog.get(v.filamentId)?.hex ?? [])}</span><input data-pick data-optional data-id="${esc(v.filamentId ?? "")}" data-label="${esc(Catalog.get(v.filamentId) ? Catalog.label(Catalog.get(v.filamentId)) : "")}" role="combobox" aria-expanded="false" aria-controls="pickerList" aria-label="Printed in" value="${esc(Catalog.get(v.filamentId) ? Catalog.label(Catalog.get(v.filamentId)) : "")}" autocomplete="off" placeholder="Same filament"></td>
       <td><button type="button" class="btn small" data-act="removeMaterial" aria-label="Remove colour">✕</button></td>
     </tr>`,
 
@@ -419,6 +420,7 @@ const Views = {
     const tile = (label, value, note = '') => `<div class="tile"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
     return `
       <div class="page-head"><h1>Dashboard</h1><button class="btn big" data-act="csv">Export CSV</button></div>
+      ${this.lowNotice()}
       ${t.unpriced.length ? `<div class="notice warn">Total cost leaves out ${t.unpriced.length === 1 ? 'a product' : t.unpriced.length + ' products'} without a known filament price:
         ${t.unpriced.map(p => esc(p.data.name)).join(', ')}. <a href="#/filaments">Set prices</a></div>` : ''}
       <div class="tiles">
@@ -510,7 +512,7 @@ const Views = {
     const { checkedOn, sources = [] } = Catalog.about;
     const safeLink = url => (/^https:\/\//.test(url) ? url : '#/filaments');
     return `
-      <div class="page-head"><h1>Filaments</h1><button class="btn primary big" data-act="addFilament">+ Add filament</button></div>
+      <div class="page-head"><h1>Filaments</h1>${this.filamentTabs('filaments')}<button class="btn primary" data-act="addFilament">+ Add filament</button></div>
       <p class="muted">Saved in the Library, so everyone who uses it shares these prices. A new price counts for all totals, including items you already made.
         ${checkedOn ? `The Bambu Lab entries were checked on ${esc(checkedOn)}: price for one spool, before bulk discounts and tax.` : ''}
         ${sources.map((s, i) => `<a href="${esc(safeLink(String(s?.url)))}" target="_blank" rel="noopener">Source ${i + 1}</a>`).join(' ')}</p>

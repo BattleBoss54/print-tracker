@@ -4,6 +4,7 @@
      settings.json            electricity, currency
      filaments.json           filament catalogue: colours, weights, prices
      fairs.json               craft fairs with their packing lists
+     rolls.json               filament rolls you have, see rolls.js
      Desk hook/               one folder per product
        product.json           all details plus the history of finished items
        desk-hook.stl          one or more 3D files (STL, 3MF, STEP)
@@ -36,8 +37,12 @@ const Library = {
   products: [],
   settings: structuredClone(DEFAULT_SETTINGS),
   fairs: [],          // see normalizeFairs()
-  fairEdits: 0,       // changes to fairs that are not on disk yet
-  fairsSaving: null,
+  rolls: { low: 200, stock: [] }, // see rolls.js
+  // Files that hold one list. waiting: changes that are not on disk yet.
+  _lists: {
+    fairs: { file: FAIRS_FILE, waiting: 0, saving: null, empty: () => [], wrap: fairs => ({ fairs }), normalize: raw => normalizeFairs(raw) },
+    rolls: { file: 'rolls.json', waiting: 0, saving: null, empty: () => ({ low: 200, stock: [] }), wrap: rolls => rolls, normalize: raw => normalizeRolls(raw) },
+  },
   problems: [],       // folders that could not be read
   onChange: () => {}, // app.js sets this: called when a product was saved
 
@@ -115,9 +120,11 @@ const Library = {
       else await this._writeJson(this.root, CATALOG_FILE, { ...Catalog.about, filaments: Catalog.entries }).catch(() => {});
     }
 
-    let fairs = [];
-    try { fairs = normalizeFairs(JSON.parse(await this._readText(this.root, FAIRS_FILE))); }
-    catch (error) { if (error.name !== 'NotFoundError') problems.push(`${FAIRS_FILE}: could not be read, so no fairs are shown`); }
+    const lists = {};
+    for (const [name, list] of Object.entries(this._lists)) {
+      try { lists[name] = await this._readList(name); }
+      catch { lists[name] = list.empty(); problems.push(`${list.file}: could not be read, so nothing from it is shown`); }
+    }
 
     const folders = [];
     for await (const entry of this.root.values()) {
@@ -142,7 +149,7 @@ const Library = {
     }
 
     for (const old of this.products) if (old.thumbUrl) URL.revokeObjectURL(old.thumbUrl);
-    Object.assign(this, { products, settings, problems, fairs });
+    Object.assign(this, { products, settings, problems, ...lists });
   },
 
   async _loadProduct(dir) {
@@ -234,13 +241,14 @@ const Library = {
     }
   },
 
-  hasUnsaved() { return this.fairEdits > 0 || this.products.some(p => p.saving); },
-  async flushAll() { await Promise.allSettled([this.fairsSaving, ...this.products.map(p => p.saving)]); },
+  hasUnsaved() { return Object.values(this._lists).some(l => l.waiting) || this.products.some(p => p.saving); },
+  async flushAll() { await Promise.allSettled([...Object.values(this._lists).map(l => l.saving), ...this.products.map(p => p.saving)]); },
 
   /* ---------- Finished items ---------- */
 
   addDone(product, qty = 1, when = new Date(), variant = '') {
-    const entry = { id: newId(), at: when.toISOString(), qty, variant };
+    // `used`: filament for one item, for the rolls. See rolls.js.
+    const entry = { id: newId(), at: when.toISOString(), qty, variant, used: Rolls.use(product.data, variant) };
     return this.change(product, data => {
       data.history.push({ ...entry });
       data.history.sort((a, b) => a.at.localeCompare(b.at));
@@ -284,29 +292,35 @@ const Library = {
      it runs at once on what is on screen, and again on a fresh copy of the
      file, so it must give the same result twice. Saves wait for each other. */
 
-  changeFairs(edit) {
-    this.fairs = edit(this.fairs) ?? this.fairs;
-    this.fairEdits++;
+  changeFairs(edit) { return this._changeList('fairs', edit); },
+  /* The same for the filament rolls. `edit` gets { low, stock }. */
+  changeRolls(edit) { return this._changeList('rolls', edit); },
+
+  _changeList(name, edit) {
+    const list = this._lists[name];
+    this[name] = edit(this[name]) ?? this[name];
+    list.waiting++;
     const save = async () => {
       try {
-        const fresh = await this._readFairs();
+        const fresh = await this._readList(name);
         const changed = edit(fresh) ?? fresh;
-        await this._writeJson(this.root, FAIRS_FILE, { app: 'print-tracker', version: 1, fairs: changed });
-        if (this.fairEdits === 1) this.fairs = changed;
+        await this._writeJson(this.root, list.file, { app: 'print-tracker', version: 1, ...list.wrap(changed) });
+        if (list.waiting === 1) this[name] = changed;
       } catch (error) {
         // Not saved: go back to what is really on disk.
-        if (this.fairEdits === 1) this.fairs = await this._readFairs().catch(() => []);
+        if (list.waiting === 1) this[name] = await this._readList(name).catch(() => list.empty());
         throw error;
-      } finally { this.fairEdits--; }
+      } finally { list.waiting--; }
     };
-    this.fairsSaving = (this.fairsSaving ?? Promise.resolve()).catch(() => {}).then(save);
-    return this.fairsSaving;
+    list.saving = (list.saving ?? Promise.resolve()).catch(() => {}).then(save);
+    return list.saving;
   },
-  async _readFairs() {
-    try { return normalizeFairs(JSON.parse(await this._readText(this.root, FAIRS_FILE))); }
+  async _readList(name) {
+    const list = this._lists[name];
+    try { return list.normalize(JSON.parse(await this._readText(this.root, list.file))); }
     catch (error) {
-      if (error.name === 'NotFoundError') return [];
-      throw new Error(`${FAIRS_FILE} in the Library is damaged. Fix or remove it, then press Refresh.`);
+      if (error.name === 'NotFoundError') return list.empty();
+      throw new Error(`${list.file} in the Library is damaged. Fix or remove it, then press Refresh.`);
     }
   },
   /* Put sale lines (by id) under a fair. */
@@ -414,7 +428,8 @@ const Library = {
   },
 
   async importProduct({ data, files }, keepHistory) {
-    const product = await this.create(keepHistory ? data : { ...data, history: [], sales: [], adjustments: [] });
+    const product = await this.create(keepHistory ? { ...data, history: data.history.map(h => ({ ...h, used: {} })) } : // made with someone else's rolls
+      { ...data, history: [], sales: [], adjustments: [] });
     await this.saveFiles(product, files);
     return product;
   },
@@ -473,11 +488,12 @@ function normalizeProduct(raw) {
     }])),
     history: list(raw.history)
       .filter(h => !Number.isNaN(Date.parse(h.at)) && Math.floor(h.qty) > 0)
-      .map(h => ({ id: text(h.id) || newId(), at: new Date(h.at).toISOString(), qty: Math.floor(h.qty), variant: text(h.variant) }))
+      .map(h => ({ id: text(h.id) || newId(), at: new Date(h.at).toISOString(), qty: Math.floor(h.qty), variant: text(h.variant), used: gramsPerFilament(h.used) }))
       .sort((a, b) => a.at.localeCompare(b.at)),
-    // Colours or versions that are counted and sold separately. A variant ''
+    // Colours or versions that are counted and sold separately. filamentId: when
+    // this colour is printed in another filament than the first line. A variant ''
     // in the lists below means: not said which one.
-    variants: list(raw.variants).map((v, i) => ({ id: text(v.id) || `variant-${i + 1}`, name: text(v.name).trim(), hex: /^#[0-9a-f]{6}$/i.test(v.hex) ? v.hex : '' })).filter(v => v.name),
+    variants: list(raw.variants).map((v, i) => ({ id: text(v.id) || `variant-${i + 1}`, name: text(v.name).trim(), hex: /^#[0-9a-f]{6}$/i.test(v.hex) ? v.hex : '', filamentId: text(v.filamentId) })).filter(v => v.name),
     // One line per product in a sale. price is for one pack (or one item);
     // fee and cost are for the whole line and stay as they were on that day.
     // cost: null = the cost was not known.
@@ -495,6 +511,12 @@ function normalizeProduct(raw) {
     createdAt: text(raw.createdAt),
     updatedAt: text(raw.updatedAt),
   };
+}
+
+/* { id of catalogue entry: grams }, or null for items that did not note it. */
+function gramsPerFilament(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  return Object.fromEntries(Object.entries(raw).filter(([, grams]) => toNumber(grams) !== null).map(([id, grams]) => [id, Number(grams)]));
 }
 
 const isAngle = view => [view?.eye, view?.target].every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));

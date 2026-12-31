@@ -147,7 +147,7 @@ Object.assign(Views, {
         <span class="no-print">${fair.closed ? '' : `<button class="btn ${rows.length ? '' : 'primary'}" data-act="choosePack">${rows.length ? 'Change list' : 'Choose what to bring'}</button>`}
           ${rows.length ? '<button class="btn" data-act="printPack">Print</button>' : ''}</span></div>
       ${!rows.length ? '<p class="muted">Nothing on the list.</p>' : `
-      <p class="muted" id="packNote">${this.packNote(fair, rows)}</p>
+      <p class="muted" id="packNote">${esc(this.packNote(fair, rows))}</p>
       <table class="rows pack">
         <thead><tr><th>${fair.closed ? '' : 'Packed'}</th><th>Product</th><th>${fair.closed ? 'Brought' : 'Bring'}</th><th class="${started ? '' : 'no-print'}">${started ? 'Sold' : 'In stock'}</th>${started ? `<th>${fair.closed ? 'Came home' : 'Left'}</th>` : ''}</tr></thead>
         ${rows.map(r => `<tr data-product="${esc(r.product.id)}" data-variant="${esc(r.variant)}">
@@ -167,8 +167,10 @@ Object.assign(Views, {
     const add = value => rows.reduce((sum, r) => sum + r.short * value(r.product.data), 0);
     const short = add(() => 1);
     const minutes = add(d => d.minutesPerItem);
+    const missing = Rolls.missingFor(rows.filter(r => r.short).map(r => [r.product.data, r.short]));
     return `${items} items. ${rows.filter(r => r.packed).length} of ${rows.length} packed.` + (short
-      ? ` Still to make: ${[`${short} item${short === 1 ? '' : 's'}`, minutes ? `about ${formatMinutes(minutes)} of printing` : '', `${formatGrams(add(d => Costs.gramsPerItem(d)))} of filament`].filter(Boolean).join(', ')}.` : '');
+      ? ` Still to make: ${[`${short} item${short === 1 ? '' : 's'}`, minutes ? `about ${formatMinutes(minutes)} of printing` : '', `${formatGrams(add(d => Costs.gramsPerItem(d)))} of filament`].filter(Boolean).join(', ')}.` : '')
+      + (missing.length ? ` Not enough filament on your rolls: ${missing.map(m => `${formatGrams(m.grams)} more ${Rolls.name(m.entry)}`).join(', ')}.` : '');
   },
 
   /* The bar on the Sell screen while selling at a fair. */

@@ -1,7 +1,7 @@
 /* app.js: starts the app, switches screens and handles every button.
    Addresses: #/  #/new  #/p/<id>  #/edit/<id>  #/sell  #/fairs  #/fair/<id>
-   #/sales  #/dashboard  #/filaments  #/settings. The Sell and Sales screens are
-   in sales.js, fairs in fairs.js. */
+   #/sales  #/dashboard  #/rolls  #/roll/<id>  #/filaments  #/settings. The Sell and Sales screens are
+   in sales.js, fairs in fairs.js, filament rolls in rolls.js. */
 'use strict';
 
 const view = $('#view');
@@ -35,6 +35,8 @@ function route() {
   const product = Library.get(next.id);
   if ((next.name === 'p' || next.name === 'edit') && !product) { location.hash = '#/'; return; }
   if (next.name === 'fair' && !Fairs.get(next.id)) { location.hash = '#/fairs'; return; }
+  const roll = next.name === 'roll' && Library.rolls.stock.find(i => i.filamentId === next.id);
+  if (next.name === 'roll' && !roll) { location.hash = '#/rolls'; return; }
 
   if (next.name === 'p') { view.innerHTML = Views.detail(product); showModel(product); }
   else if (next.name === 'new') openForm(null);
@@ -43,6 +45,8 @@ function route() {
   else if (next.name === 'sell') view.innerHTML = Views.sell();
   else if (next.name === 'fairs') view.innerHTML = Views.fairs();
   else if (next.name === 'fair') view.innerHTML = Views.fair(Fairs.get(next.id));
+  else if (next.name === 'rolls') view.innerHTML = Views.rolls();
+  else if (roll) view.innerHTML = Views.roll(roll);
   else if (next.name === 'sales') view.innerHTML = Views.sales();
   else if (next.name === 'filaments') {
     const wanted = Catalog.get(next.id);
@@ -53,7 +57,7 @@ function route() {
   else if (next.name === 'settings') { view.innerHTML = Views.settings(); form = { dirty: false }; }
   else view.innerHTML = Views.list(filter);
 
-  const tab = ['sell', 'fairs', 'sales', 'dashboard', 'filaments', 'settings'].includes(next.name) ? next.name : next.name === 'fair' ? 'fairs' : 'list';
+  const tab = ['sell', 'fairs', 'sales', 'dashboard', 'filaments', 'settings'].includes(next.name) ? next.name : { fair: 'fairs', rolls: 'filaments', roll: 'filaments' }[next.name] ?? 'list';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === tab));
   document.title = (product || next.name === 'fair' ? (product?.data ?? Fairs.get(next.id)).name + ' · ' : '') + 'Layer List';
   window.scrollTo(0, 0);
@@ -145,7 +149,7 @@ async function rereadLibrary() {
 
 // Coming back to this window: pick up what others changed in the meantime.
 document.addEventListener('visibilitychange', () => {
-  const quiet = ['list', 'fairs', 'sales', 'dashboard', 'filaments'].includes(current.name) && !$('#dialog').open;
+  const quiet = ['list', 'fairs', 'rolls', 'roll', 'sales', 'dashboard', 'filaments'].includes(current.name) && !$('#dialog').open;
   if (!document.hidden && Library.root && quiet && Date.now() - lastRead > 60000) attempt(rereadLibrary);
 });
 
@@ -316,7 +320,7 @@ function readForm() {
       qty: toNumber($('[data-m=qty]', row).value) ?? 0,
     })).filter(m => m.name || m.costEach),
     variants: $$('#variantRows tr').map(row => ({
-      id: row.dataset.variant, name: $('[data-v=name]', row).value.trim(), hex: $('[data-v=hex]', row).value,
+      id: row.dataset.variant, name: $('[data-v=name]', row).value.trim(), hex: $('[data-v=hex]', row).value, filamentId: $('[data-pick]', row).dataset.id,
     })).filter(v => v.name),
     materialCostOverride: toNumber(value('override')),
     prices: Object.fromEntries(PRICE_OPTIONS.map(({ key, pack }) => [key, {
@@ -506,6 +510,7 @@ async function importZip(file) {
 const actions = {
   ...salesActions,
   ...fairActions,
+  ...rollActions,
   choose: () => chooseLibrary(),
   reopen: () => reopenLibrary(),
   new: () => { location.hash = '#/new'; },
@@ -518,10 +523,12 @@ const actions = {
   plus: async product => {
     const variant = await askVariant(product, 'Which colour did you finish?');
     if (variant === null) return;
-    const saved = Library.addDone(product, 1, new Date(), variant);
-    refreshProduct(product);
-    bump(product);
-    await saved;
+    await Rolls.watch(() => {
+      const saved = Library.addDone(product, 1, new Date(), variant);
+      refreshProduct(product);
+      bump(product);
+      return saved;
+    });
   },
   minus: async product => {
     const saved = Library.removeLastDone(product);
@@ -535,18 +542,20 @@ const actions = {
     return saved;
   },
   logMany: async product => {
+    const now = toLocalInput(new Date());
     const { value, form: answers } = await ask({
       title: 'Log several items',
       body: `<label>How many?<input type="number" name="qty" min="1" step="1" value="10" required></label>
              ${variantSelect(product)}
-             <label>Finished at<input type="datetime-local" name="when" value="${toLocalInput(new Date())}" required></label>`,
+             <label>Finished at<input type="datetime-local" name="when" value="${now}" required></label>`,
       buttons: [{ label: 'Cancel', value: false }, { label: 'Add to history', value: true, kind: 'primary' }],
     });
     const qty = Math.floor(Number(answers.get('qty')));
-    const when = new Date(answers.get('when'));
+    // The box has no seconds. Left as it was, it means this very moment.
+    const when = answers.get('when') === now ? new Date() : new Date(answers.get('when'));
     if (!value) return;
     if (!(qty > 0) || Number.isNaN(when.getTime())) throw new Error('Fill in a number of 1 or more and a date.');
-    await Library.addDone(product, qty, when, answers.get('variant') ?? '');
+    await Rolls.watch(() => Library.addDone(product, qty, when, answers.get('variant') ?? ''));
   },
 
   edit: product => { location.hash = '#/edit/' + encodeURIComponent(product.id); },
@@ -558,6 +567,7 @@ const actions = {
       buttons: [{ label: 'Keep it', value: false }, { label: 'Delete product', value: true, kind: 'danger' }],
     });
     if (!value) return;
+    await Rolls.bookBeforeDelete(product);
     await Library.deleteProduct(product);
     toast('Deleted ' + product.data.name);
     location.hash = '#/';

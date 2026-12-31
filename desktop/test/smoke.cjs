@@ -52,6 +52,18 @@ const said = []; // everything the program wrote to its console
   assert.ok(fs.statSync(path.join(folder, 'thumbnail.png')).size > 1000, 'thumbnail');
   assert.match(await page.innerText('#live'), /\$1\.90/);
   assert.ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'window is visible');
+  // Two rolls and an opened one, then one more item of 100 g.
+  await page.click('[data-nav=filaments]');
+  await page.click('.empty [data-act=countRolls]');
+  await page.fill('dialog [name=f0]', '2');
+  await page.fill('dialog [name=o0]', '340');
+  await page.click('dialog .primary');
+  assert.match(await page.innerText('.roll'), /2 full rolls \+ 340 g/);
+  await page.evaluate(() => Library.addDone(Library.products[0], 1));
+  await page.waitForFunction(() => !Library.hasUnsaved());
+  await page.click('[data-nav=list]');
+  await page.click('[data-nav=filaments]');
+  assert.match(await page.innerText('.roll'), /2 full rolls \+ 240 g/);
   // A fair today: it is chosen by itself on the Sell screen.
   await page.click('[data-nav=fairs]');
   await page.click('[data-act=newFair]');
@@ -64,7 +76,7 @@ const said = []; // everything the program wrote to its console
   await page.waitForSelector('[data-pack-qty]');
   // Sell two of the five.
   await page.click('[data-nav=sell]');
-  assert.match(await page.innerText('.sell-card'), /5 left here/);
+  assert.match(await page.innerText('.sell-card'), /6 left here/);
   await page.click('[data-act=sellAdd]');
   await page.click('[data-act=cartMore]');
   await page.fill('[data-cart-price]', '7.50');
@@ -76,7 +88,7 @@ const said = []; // everything the program wrote to its console
   assert.match(await page.innerText('.tiles'), /\$15\.00/);
   assert.match(await page.innerText('.tiles'), /after \$20\.00 for fairs/);
   await page.click('[data-nav=list]');
-  assert.match(await page.innerText('.stock-line'), /3 in stock, 2 sold/);
+  assert.match(await page.innerText('.stock-line'), /4 in stock, 2 sold/);
   await page.click('.card-link');
 
   await page.click('[data-act=delete]');

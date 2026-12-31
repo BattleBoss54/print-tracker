@@ -106,7 +106,7 @@ const Picker = {
       ${swatch(e.hex)}<span>${esc(e.line)}, ${esc(e.color || 'every colour')} <small>${esc([e.form, e.code].filter(Boolean).join(' · '))}</small></span>
       <b>${e.price === null ? '' : money(e.price)}${e.check ? ' <em class="check">check</em>' : ''}</b></div>`;
     this.list.innerHTML = this.matches.map(option).join('')
-      + `<div class="pick add" data-index="${this.matches.length}">+ Add ${text.trim() ? `"${esc(text.trim())}"` : 'a filament'} to the catalogue</div>`;
+      + (this.input.hasAttribute('data-no-add') ? '' : `<div class="pick add" data-index="${this.matches.length}">+ Add ${text.trim() ? `"${esc(text.trim())}"` : 'a filament'} to the catalogue</div>`);
     this.move(0);
   },
 
@@ -127,6 +127,7 @@ const Picker = {
     const typed = input.value;
     let entry = this.matches[index];
     this.close();
+    if (!entry && input.hasAttribute('data-no-add')) return;
     if (!entry) {
       const guess = typed === input.dataset.label ? '' : typed.trim();
       entry = await attempt(() => editFilament(null, { color: guess }));
@@ -134,7 +135,7 @@ const Picker = {
     if (!entry || !input.isConnected) return;
     this.set(input, entry);
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    $('[data-l=grams]', input.closest('tr'))?.focus();
+    $('[data-l=grams]', input.closest('tr') ?? undefined)?.focus();
   },
 
   set(input, entry) {
@@ -145,6 +146,10 @@ const Picker = {
 
   close() {
     if (!this.input) return;
+    if (this.input.hasAttribute('data-optional') && !this.input.value.trim()) {
+      Object.assign(this.input.dataset, { id: '', label: '' });
+      this.input.previousElementSibling.innerHTML = swatch([]);
+    }
     this.input.value = this.input.dataset.label; // drop half-typed searches
     this.input.setAttribute('aria-expanded', 'false');
     this.input.removeAttribute('aria-activedescendant');

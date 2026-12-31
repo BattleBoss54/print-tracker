@@ -55,6 +55,7 @@ Object.assign(Views, {
         ${sales.items ? `<tr><th>Income from sales <small>after ${money(sales.fees)} in fees</small></th><td>${money(sales.income - sales.fees)}</td></tr>
         <tr class="${sales.profit < 0 ? 'loss' : 'gain'}"><th>Profit from sales${sales.unknown ? ` <small>without ${sales.unknown} of unknown cost</small>` : ''}</th><td>${money(sales.profit)}</td></tr>` : ''}
       </table>
+      ${this.enoughText(product.data)}
       ${stock.onHand < 0 ? '<p class="hint loss">More sold than made. Log the missing ones with + or correct the stock.</p>' : ''}
       ${corrections.length ? `<details class="corrections"><summary>${corrections.length} correction${corrections.length === 1 ? '' : 's'}</summary>
         <table class="rows">${corrections.toReversed().map(a => `<tr><th>${esc(formatDateTime(a.at))}<br><small>${esc([a.reason, variantName(product.data, a.variant)].filter(Boolean).join(', '))}</small></th>
