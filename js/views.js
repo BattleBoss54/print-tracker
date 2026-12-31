@@ -475,6 +475,19 @@ const Views = {
           <button type="button" class="btn" data-act="addChannel">+ Add place</button>
         </section>
         <section class="panel">
+          <h2>Cards</h2>
+          <p class="muted">For your own card reader, or a phone app that takes cards, like Square. You type the total in there, and record the sale here.</p>
+          <label class="choice"><input type="checkbox" name="cardOn" ${s.card.on ? 'checked' : ''}> Show a "Paid by card" button on the Sell screen</label>
+          <div class="two">
+            <label>Credit card fee (%)<input name="cardPercent" type="number" min="0" max="100" step="any" value="${esc(s.card.percent || '')}" placeholder="0"></label>
+            <label>Plus per payment (${esc(s.currency)})<input name="cardFixed" type="number" min="0" step="any" value="${esc(s.card.fixed || '')}" placeholder="0"></label>
+            <label>Debit card fee (%)<input name="cardDebitPercent" type="number" min="0" max="100" step="any" value="${esc(s.card.debitPercent || '')}" placeholder="0"></label>
+            <label>Plus per payment (${esc(s.currency)})<input name="cardDebitFixed" type="number" min="0" step="any" value="${esc(s.card.debitFixed || '')}" placeholder="0"></label>
+          </div>
+          <p class="hint">Leave debit empty if it costs you the same as credit. Square in Canada asked 2.5% for credit, and 0.75% plus 0.07 for debit, on December 31, 2026. Look up your own, because it can change.
+            These fees only count for sales paid by card, so leave them out of "Where you sell".</p>
+        </section>
+        <section class="panel">
           <h2>PayPal</h2>
           <p class="muted">Lets a customer scan a code on the Sell screen and pay you the exact total. You need your own
             <a href="https://www.paypal.com/paypalme/" target="_blank" rel="noopener">PayPal.Me link</a>. An email address does not work here.</p>

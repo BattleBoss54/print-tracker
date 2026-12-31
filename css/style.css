@@ -206,7 +206,7 @@ input[type=color] { padding: .25rem; cursor: pointer; }
 .cart-total { display: flex; justify-content: space-between; align-items: baseline; border-top: 2px solid var(--ink); padding-top: .6rem; }
 .cart-total strong { font-size: 2.6rem; line-height: 1.1; }
 .cart p { margin: .2rem 0 .9rem; }
-.paypal-btn { width: 100%; min-height: 56px; margin-bottom: .8rem; }
+.pay-btn { width: 100%; min-height: 56px; margin-bottom: .8rem; }
 .qr { max-width: 340px; margin: .5rem auto; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .qr svg { display: block; }
 .qr-name { text-align: center; font-size: 1.15rem; margin: .4rem 0; overflow-wrap: anywhere; }
@@ -441,5 +441,10 @@ dialog:has(.pack-choose) { width: min(560px, 94vw); }
   .pack input[type=number] { width: 4.2rem; }
 }
 
-/* PayPal pop-up: button text in the middle */
-dialog:has(.qr) .btn.big { justify-content: center; text-align: center; }
+.pay-amount { font: 600 2.8rem/1.1 var(--display); margin: .4rem 0 .6rem; }
+
+/* PayPal and card pop-ups: button text in the middle */
+dialog:has(.qr, .pay-amount) .btn.big { justify-content: center; text-align: center; }
+
+/* The list of sales on a narrow window */
+@media (max-width: 480px) { .sale-list th { white-space: normal; } }

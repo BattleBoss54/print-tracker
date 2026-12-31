@@ -121,7 +121,7 @@ Object.assign(Views, {
     return `<section class="panel guide" id="guide" aria-label="Welcome guide">
       ${this.guideHeart(done)}
       <div class="guide-now">${next ? `<h2>${next.title}</h2><p>${next.text}</p><button class="btn primary" data-act="guideStep" data-step="${GUIDE_STEPS.indexOf(next)}">${next.button}</button>`
-        : `<h2>You know your way around</h2><p>Selling at a fair? Look at <a href="#/fairs">Fairs</a> for packing lists. Taking PayPal, or paying fees? That is under <a href="#/settings">Settings</a>.</p>
+        : `<h2>You know your way around</h2><p>Selling at a fair? Look at <a href="#/fairs">Fairs</a> for packing lists. Taking cards or PayPal, or paying fees? That is under <a href="#/settings">Settings</a>.</p>
           <button class="btn primary" data-act="closeGuide">Close the guide</button>`}</div>
       <ol class="guide-steps">${GUIDE_STEPS.map((s, i) => `<li class="${s.done() ? 'done' : s === next ? 'next' : ''}"><button class="link" data-act="guideStep" data-step="${i}">${s.title}</button>${s.done() ? '<span class="sr"> (done)</span>' : ''}</li>`).join('')}</ol>
       ${next ? '<button class="btn small guide-close" data-act="closeGuide">Hide guide</button>' : ''}

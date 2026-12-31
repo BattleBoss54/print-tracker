@@ -126,7 +126,8 @@ Object.assign(Views, {
       <div class="cart-total"><span>Total</span><strong id="cartTotal">${money(t.income)}</strong></div>
       <p class="muted" id="cartNote">${this.cartNote(t)}</p>
       <div class="cash"><label>Cash received<input type="number" min="0" step="any" data-cash value="${esc(sellState.cash)}" autocomplete="off"></label><strong id="cashBack">${this.cashBack(t.income)}</strong></div>
-      ${Library.settings.paypal.name && t.income ? '<button class="btn primary paypal-btn" data-act="showPayPal">Show PayPal code</button>' : ''}
+      ${Library.settings.card.on && t.income ? '<button class="btn primary pay-btn" data-act="paidByCard">Paid by card</button>' : ''}
+      ${Library.settings.paypal.name && t.income ? '<button class="btn primary pay-btn" data-act="showPayPal">Show PayPal code</button>' : ''}
       <button class="btn sale-done" data-act="recordSale">Record sale</button>
       <button class="btn" data-act="clearCart">Clear</button>`;
   },
@@ -176,6 +177,7 @@ Object.assign(Views, {
       ${table('Best sellers', 'Product', group(l => l.product.id).sort((a, b) => b.t.items - a.t.items)
         .map(g => ({ t: g.t, label: `<a href="#/p/${encodeURIComponent(g.k)}">${esc(g.ls[0].product.data.name)}</a>` })))}
       ${table('By place', 'Where', group(l => l.channel || 'Not set').sort((a, b) => b.t.income - a.t.income).map(g => ({ t: g.t, label: esc(g.k) })))}
+      ${lines.some(l => l.payment) ? table('By payment', 'Paid with', group(l => l.payment || 'Cash or other').sort((a, b) => b.t.income - a.t.income).map(g => ({ t: g.t, label: esc(g.k) }))) : ''}
       <section class="panel"><h2>All sales</h2>
         <table class="rows sale-list">${sales.slice(0, SHOWN).map(g => `<tr>
           <th>${esc(formatDateTime(g.ls[0].at))}<br><small>${esc([Fairs.get(g.ls[0].fair)?.name ?? g.ls[0].channel, g.ls[0].payment].filter(Boolean).join(', '))}</small></th>
@@ -189,9 +191,9 @@ Object.assign(Views, {
 
 /* ==================== Sums for the sale in hand ==================== */
 
-/* Adds names, stock, fees and cost to the lines of the cart. `payment`: the
-   PayPal settings when it is paid that way, for its fee. The fee per sale is
-   spread over the lines by how much each one brings in. */
+/* Adds names, stock, fees and cost to the lines of the cart. `payment`:
+   { label, percent, fixed } when it is paid by card or PayPal, for its fee. The
+   fee per sale is spread over the lines by how much each one brings in. */
 function cartTotals(payment = null) {
   const channel = Library.settings.channels.find(c => c.name === sellState.channel) ?? { percent: 0, fixed: 0 };
   const lines = cart.map(l => ({ ...l, data: Library.get(l.product)?.data })).filter(l => l.data);
@@ -254,7 +256,7 @@ function salesInput(target) {
   return false;
 }
 
-/* Save the sale in hand. `payment`: the PayPal settings, or null. */
+/* Save the sale in hand. `payment`: see cartTotals(), null for cash. */
 async function recordSale(payment = null) {
   const t = cartTotals(payment);
   const sale = newId();
@@ -266,14 +268,14 @@ async function recordSale(payment = null) {
     if (!mine.length) continue;
     try {
       await Library.addSaleLines(p, mine.map(l => ({
-        id: l.id, sale, at, option: l.option, variant: l.variant, qty: l.qty, items: l.items, price: l.price, fee: l.fee, cost: l.cost, channel: sellState.channel ?? '', payment: payment ? 'PayPal' : '', fair: fair?.id ?? '',
+        id: l.id, sale, at, option: l.option, variant: l.variant, qty: l.qty, items: l.items, price: l.price, fee: l.fee, cost: l.cost, channel: sellState.channel ?? '', payment: payment?.label ?? '', fair: fair?.id ?? '',
       })));
       cart = cart.filter(l => l.product !== p.id); // what is saved leaves the cart
     } catch (error) { failed = error; }
   }
   drawSell();
   if (failed) throw new Error('Not everything was saved. What is left in the sale was not recorded. ' + failed.message);
-  toast(`Sold for ${formatMoney(t.income, Library.settings.currency)}`);
+  toast(`Sold for ${formatMoney(t.income, Library.settings.currency)}${payment ? `, ${payment.label}` : ''}`);
 }
 
 /* ==================== Paying with a code ==================== */
@@ -352,8 +354,25 @@ const salesActions = {
     button.disabled = true; // a double click must not sell twice
     await recordSale();
   },
+  /* The card reader is a separate device, so the seller says that it is paid.
+     Asks for credit or debit only when those have different fees. */
+  paidByCard: async (product, button) => {
+    const { card } = Library.settings;
+    const credit = { label: 'Credit card', percent: card.percent, fixed: card.fixed };
+    if (!card.debitPercent && !card.debitFixed) {
+      button.disabled = true; // a double click must not sell twice
+      return recordSale({ ...credit, label: 'Card' });
+    }
+    const { value } = await ask({
+      title: 'Which card was it?',
+      body: `<p class="pay-amount">${esc(formatMoney(cartTotals().income, Library.settings.currency))}</p>
+        <p class="muted">Check that your card reader says it is approved. This program cannot see it.</p>`,
+      buttons: [{ label: 'Back', value: false }, { label: 'Debit card', value: { label: 'Debit card', percent: card.debitPercent, fixed: card.debitFixed }, kind: 'primary big' }, { label: 'Credit card', value: credit, kind: 'primary big' }],
+    });
+    if (value) await recordSale(value);
+  },
   showPayPal: async () => {
-    const { paypal } = Library.settings;
+    const paypal = { ...Library.settings.paypal, label: 'PayPal' };
     const t = cartTotals(paypal);
     const total = formatMoney(t.income, Library.settings.currency);
     const { value } = await ask({

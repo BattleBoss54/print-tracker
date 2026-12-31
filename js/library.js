@@ -26,6 +26,9 @@ const IMPORT_TYPES = /\.(stl|3mf|step|stp|gcode|png|jpe?g|txt|md|pdf)$/i;
 const DEFAULT_SETTINGS = {
   // name: what comes after paypal.me/  code: like CAD, '' = the account's own.
   paypal: { name: '', code: '', percent: 0, fixed: 0 },
+  // on: show "Paid by card". percent and fixed: the fee for a credit card.
+  // Debit fees of 0 mean that debit costs the same as credit.
+  card: { on: false, percent: 0, fixed: 0, debitPercent: 0, debitFixed: 0 },
   currency: '$',
   electricityPerHour: null,
   guide: null, // the welcome guide, see guide.js
@@ -558,6 +561,7 @@ function normalizeChannels(raw) {
 
 function normalizeSettings(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('not settings');
+  const percent = value => Math.min(100, toNumber(value) ?? 0);
   return {
     currency: String(raw.currency ?? '$').slice(0, 5) || '$',
     electricityPerHour: toNumber(raw.electricityPerHour),
@@ -565,7 +569,11 @@ function normalizeSettings(raw) {
     channels: normalizeChannels(raw.channels),
     paypal: {
       name: payPalName(raw.paypal?.name) ?? '', code: /^[a-z]{3}$/i.test(raw.paypal?.code) ? raw.paypal.code.toUpperCase() : '',
-      percent: Math.min(100, toNumber(raw.paypal?.percent) ?? 0), fixed: toNumber(raw.paypal?.fixed) ?? 0,
+      percent: percent(raw.paypal?.percent), fixed: toNumber(raw.paypal?.fixed) ?? 0,
+    },
+    card: {
+      on: raw.card?.on === true, percent: percent(raw.card?.percent), fixed: toNumber(raw.card?.fixed) ?? 0,
+      debitPercent: percent(raw.card?.debitPercent), debitFixed: toNumber(raw.card?.debitFixed) ?? 0,
     },
   };
 }

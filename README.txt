@@ -63,7 +63,7 @@ THE CODE
   js/model-files.js  reads STL, 3MF and STEP files
   js/viewer.js     3D preview and thumbnails
   js/views.js      the HTML of every screen
-  js/sales.js      stock, the Sell screen, PayPal codes and the Sales screen
+  js/sales.js      stock, the Sell screen, cards, PayPal codes and the Sales screen
   js/fairs.js      craft fairs: packing list, results, counting what came home
   js/rolls.js      filament rolls: how much is left, low warnings, weighing
   js/guide.js      welcome guide: the steps for a new user

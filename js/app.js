@@ -425,6 +425,7 @@ async function saveSettings() {
     electricityPerHour: $('[name=electricity]').value,
     channels: $$('#channelRows tr').map(row => ({ name: $('[data-c=name]', row).value, percent: $('[data-c=percent]', row).value, fixed: $('[data-c=fixed]', row).value })),
     paypal: Object.fromEntries(['Name', 'Code', 'Percent', 'Fixed'].map(k => [k.toLowerCase(), $(`[name=paypal${k}]`).value])),
+    card: { on: $('[name=cardOn]').checked, percent: $('[name=cardPercent]').value, fixed: $('[name=cardFixed]').value, debitPercent: $('[name=cardDebitPercent]').value, debitFixed: $('[name=cardDebitFixed]').value },
   });
   view.innerHTML = Views.settings(); // shows what was really saved
   form.dirty = false;
