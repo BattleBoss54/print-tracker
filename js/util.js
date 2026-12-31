@@ -130,7 +130,7 @@ function ask({ title, body = '', buttons }) {
       </div>
     </form>`;
   // "No" buttons just close; the "yes" button submits, so Enter means yes.
-  $$('button[type=button]', dialog).forEach(b => b.addEventListener('click', () => dialog.close(b.value)));
+  $$('.dialog-buttons button[type=button]', dialog).forEach(b => b.addEventListener('click', () => dialog.close(b.value)));
   dialog.returnValue = '';
   dialog.showModal();
   return new Promise(resolve => {

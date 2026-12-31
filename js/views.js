@@ -412,7 +412,7 @@ const Views = {
         ${tile('Made today', t.today.toLocaleString(), 'items')}${tile('Made this week', t.week.toLocaleString(), 'items')}${tile('Made this month', t.month.toLocaleString(), 'items')}
       </div>
       <div class="tiles">
-        ${tile('In stock', t.onHand.toLocaleString(), 'items')}${tile('Sold', sold.items.toLocaleString(), money(sold.income) + ' income')}${tile('Profit from sales', money(sold.profit), '<a href="#/sales">See all sales</a>')}
+        ${tile('In stock', t.onHand.toLocaleString(), 'items')}${tile('Sold', sold.items.toLocaleString(), money(sold.income) + ' income')}${tile('Profit from sales', money(sold.profit - Fairs.spentSince()), `${Fairs.spentSince() ? `after ${money(Fairs.spentSince())} for fairs. ` : ''}<a href="#/sales">See all sales</a>`)}
       </div>
       <section class="panel scroll-x">
         <h2>By product</h2>

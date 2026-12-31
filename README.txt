@@ -32,6 +32,7 @@ SHARE IT
 
 WHAT IS IN THE LIBRARY
   Library/settings.json              electricity, currency
+  Library/fairs.json                 fairs, their costs and packing lists
   Library/filaments.json             filament catalogue with prices and weights
   Library/<product>/product.json     details, extra materials, history, sales
   Library/<product>/*.stl .3mf .step the 3D files
@@ -61,6 +62,7 @@ THE CODE
   js/viewer.js     3D preview and thumbnails
   js/views.js      the HTML of every screen
   js/sales.js      stock, the Sell screen, PayPal codes and the Sales screen
+  js/fairs.js      craft fairs: packing list, results, counting what came home
   js/qrcode.js     makes QR codes (by Kazuhiko Arase, MIT licence)
   js/app.js        screen switching and what each button does
 

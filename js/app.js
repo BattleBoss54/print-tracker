@@ -1,6 +1,7 @@
 /* app.js: starts the app, switches screens and handles every button.
-   Addresses: #/  #/new  #/p/<id>  #/edit/<id>  #/sell  #/sales  #/dashboard
-   #/filaments  #/settings. The Sell and Sales screens are in sales.js. */
+   Addresses: #/  #/new  #/p/<id>  #/edit/<id>  #/sell  #/fairs  #/fair/<id>
+   #/sales  #/dashboard  #/filaments  #/settings. The Sell and Sales screens are
+   in sales.js, fairs in fairs.js. */
 'use strict';
 
 const view = $('#view');
@@ -33,12 +34,15 @@ function route() {
   current = next;
   const product = Library.get(next.id);
   if ((next.name === 'p' || next.name === 'edit') && !product) { location.hash = '#/'; return; }
+  if (next.name === 'fair' && !Fairs.get(next.id)) { location.hash = '#/fairs'; return; }
 
   if (next.name === 'p') { view.innerHTML = Views.detail(product); showModel(product); }
   else if (next.name === 'new') openForm(null);
   else if (next.name === 'edit') openForm(product);
   else if (next.name === 'dashboard') view.innerHTML = Views.dashboard();
   else if (next.name === 'sell') view.innerHTML = Views.sell();
+  else if (next.name === 'fairs') view.innerHTML = Views.fairs();
+  else if (next.name === 'fair') view.innerHTML = Views.fair(Fairs.get(next.id));
   else if (next.name === 'sales') view.innerHTML = Views.sales();
   else if (next.name === 'filaments') {
     const wanted = Catalog.get(next.id);
@@ -49,9 +53,9 @@ function route() {
   else if (next.name === 'settings') { view.innerHTML = Views.settings(); form = { dirty: false }; }
   else view.innerHTML = Views.list(filter);
 
-  const tab = ['sell', 'sales', 'dashboard', 'filaments', 'settings'].includes(next.name) ? next.name : 'list';
+  const tab = ['sell', 'fairs', 'sales', 'dashboard', 'filaments', 'settings'].includes(next.name) ? next.name : next.name === 'fair' ? 'fairs' : 'list';
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === tab));
-  document.title = (product ? product.data.name + ' · ' : '') + 'Print Tracker';
+  document.title = (product || next.name === 'fair' ? (product?.data ?? Fairs.get(next.id)).name + ' · ' : '') + 'Print Tracker';
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
@@ -134,7 +138,7 @@ async function rereadLibrary() {
 
 // Coming back to this window: pick up what others changed in the meantime.
 document.addEventListener('visibilitychange', () => {
-  const quiet = ['list', 'sales', 'dashboard', 'filaments'].includes(current.name) && !$('#dialog').open;
+  const quiet = ['list', 'fairs', 'sales', 'dashboard', 'filaments'].includes(current.name) && !$('#dialog').open;
   if (!document.hidden && Library.root && quiet && Date.now() - lastRead > 60000) attempt(rereadLibrary);
 });
 
@@ -480,6 +484,7 @@ async function importZip(file) {
 
 const actions = {
   ...salesActions,
+  ...fairActions,
   choose: () => chooseLibrary(),
   reopen: () => reopenLibrary(),
   new: () => { location.hash = '#/new'; },
@@ -526,7 +531,7 @@ const actions = {
   delete: async product => {
     const { value } = await ask({
       title: `Delete "${product.data.name}"?`,
-      body: '<p>This removes its folder from the Library, with the 3D files and the history. The app cannot undo this.</p>',
+      body: '<p>This removes its folder from the Library, with the 3D files, the history and its sales. The app cannot undo this.</p>',
       buttons: [{ label: 'Keep it', value: false }, { label: 'Delete product', value: true, kind: 'danger' }],
     });
     if (!value) return;
@@ -606,7 +611,7 @@ view.addEventListener('input', event => {
   // Typing in the filament box is a search, not a change; `isTrusted` is false
   // for the event that the picker sends after a choice.
   else if (event.target.matches('[data-pick]') && event.isTrusted) { Picker.open(event.target); Picker.draw(value); }
-  else if (salesInput(event.target)) { /* handled in sales.js */ }
+  else if (salesInput(event.target) || fairInput(event.target)) { /* handled in sales.js and fairs.js */ }
   else if (id === 'modelSelect') showModel(Library.get(current.id), value);
   else if (id === 'modelInput') { attachModels(event.target.files); event.target.value = ''; }
   else if (form) { form.dirty = true; if ($('#productForm')) updateForm(); }

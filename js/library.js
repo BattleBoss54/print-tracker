@@ -3,6 +3,7 @@
    Library/
      settings.json            electricity, currency
      filaments.json           filament catalogue: colours, weights, prices
+     fairs.json               craft fairs with their packing lists
      Desk hook/               one folder per product
        product.json           all details plus the history of finished items
        desk-hook.stl          one or more 3D files (STL, 3MF, STEP)
@@ -16,6 +17,7 @@
 const PRODUCT_FILE = 'product.json';
 const SETTINGS_FILE = 'settings.json';
 const CATALOG_FILE = 'filaments.json';
+const FAIRS_FILE = 'fairs.json';
 const THUMB_FILE = 'thumbnail.png';
 // File types copied out of an imported .zip. Anything else is left behind.
 const IMPORT_TYPES = /\.(stl|3mf|step|stp|gcode|png|jpe?g|txt|md|pdf)$/i;
@@ -33,6 +35,9 @@ const Library = {
   root: null,         // handle of the Library folder
   products: [],
   settings: structuredClone(DEFAULT_SETTINGS),
+  fairs: [],          // see normalizeFairs()
+  fairEdits: 0,       // changes to fairs that are not on disk yet
+  fairsSaving: null,
   problems: [],       // folders that could not be read
   onChange: () => {}, // app.js sets this: called when a product was saved
 
@@ -110,6 +115,10 @@ const Library = {
       else await this._writeJson(this.root, CATALOG_FILE, { ...Catalog.about, filaments: Catalog.entries }).catch(() => {});
     }
 
+    let fairs = [];
+    try { fairs = normalizeFairs(JSON.parse(await this._readText(this.root, FAIRS_FILE))); }
+    catch (error) { if (error.name !== 'NotFoundError') problems.push(`${FAIRS_FILE}: could not be read, so no fairs are shown`); }
+
     const folders = [];
     for await (const entry of this.root.values()) {
       if (entry.kind === 'directory' && !entry.name.startsWith('.')) folders.push(entry);
@@ -133,7 +142,7 @@ const Library = {
     }
 
     for (const old of this.products) if (old.thumbUrl) URL.revokeObjectURL(old.thumbUrl);
-    Object.assign(this, { products, settings, problems });
+    Object.assign(this, { products, settings, problems, fairs });
   },
 
   async _loadProduct(dir) {
@@ -225,8 +234,8 @@ const Library = {
     }
   },
 
-  hasUnsaved() { return this.products.some(p => p.saving); },
-  async flushAll() { await Promise.allSettled(this.products.map(p => p.saving)); },
+  hasUnsaved() { return this.fairEdits > 0 || this.products.some(p => p.saving); },
+  async flushAll() { await Promise.allSettled([this.fairsSaving, ...this.products.map(p => p.saving)]); },
 
   /* ---------- Finished items ---------- */
 
@@ -262,12 +271,49 @@ const Library = {
     return Promise.all(involved.map(p => this.change(p, data => { data.sales = data.sales.filter(s => s.sale !== saleId); })));
   },
   /* items: + for found, - for given away, broken or lost. */
-  adjustStock(product, items, reason, variant = '') {
-    const entry = { id: newId(), at: new Date().toISOString(), items, reason, variant };
+  adjustStock(product, items, reason, variant = '', fair = '') {
+    const entry = { id: newId(), at: new Date().toISOString(), items, reason, variant, fair };
     return this.change(product, data => { data.adjustments.push({ ...entry }); });
   },
   removeAdjustment(product, id) {
     return this.change(product, data => { data.adjustments = data.adjustments.filter(a => a.id !== id); });
+  },
+
+  /* ---------- Fairs ----------
+     `edit` changes the list of fairs, or returns a new one. As with products
+     it runs at once on what is on screen, and again on a fresh copy of the
+     file, so it must give the same result twice. Saves wait for each other. */
+
+  changeFairs(edit) {
+    this.fairs = edit(this.fairs) ?? this.fairs;
+    this.fairEdits++;
+    const save = async () => {
+      try {
+        const fresh = await this._readFairs();
+        const changed = edit(fresh) ?? fresh;
+        await this._writeJson(this.root, FAIRS_FILE, { app: 'print-tracker', version: 1, fairs: changed });
+        if (this.fairEdits === 1) this.fairs = changed;
+      } catch (error) {
+        // Not saved: go back to what is really on disk.
+        if (this.fairEdits === 1) this.fairs = await this._readFairs().catch(() => []);
+        throw error;
+      } finally { this.fairEdits--; }
+    };
+    this.fairsSaving = (this.fairsSaving ?? Promise.resolve()).catch(() => {}).then(save);
+    return this.fairsSaving;
+  },
+  async _readFairs() {
+    try { return normalizeFairs(JSON.parse(await this._readText(this.root, FAIRS_FILE))); }
+    catch (error) {
+      if (error.name === 'NotFoundError') return [];
+      throw new Error(`${FAIRS_FILE} in the Library is damaged. Fix or remove it, then press Refresh.`);
+    }
+  },
+  /* Put sale lines (by id) under a fair. */
+  linkSales(lineIds, fair) {
+    const ids = new Set(lineIds);
+    const involved = this.products.filter(p => p.data.sales.some(s => ids.has(s.id)));
+    return Promise.all(involved.map(p => this.change(p, data => { for (const s of data.sales) if (ids.has(s.id)) s.fair = fair; })));
   },
 
   /* ---------- Creating, files, deleting ---------- */
@@ -439,19 +485,38 @@ function normalizeProduct(raw) {
       .filter(s => !Number.isNaN(Date.parse(s.at)) && Math.floor(s.qty) > 0 && Math.floor(s.items) > 0)
       .map(s => ({
         id: text(s.id) || newId(), sale: text(s.sale) || newId(), at: new Date(s.at).toISOString(), option: text(s.option), variant: text(s.variant),
-        qty: Math.floor(s.qty), items: Math.floor(s.items), price: toNumber(s.price) ?? 0, fee: toNumber(s.fee) ?? 0, cost: toNumber(s.cost), channel: text(s.channel), payment: text(s.payment),
+        qty: Math.floor(s.qty), items: Math.floor(s.items), price: toNumber(s.price) ?? 0, fee: toNumber(s.fee) ?? 0, cost: toNumber(s.cost), channel: text(s.channel), payment: text(s.payment), fair: text(s.fair),
       }))
       .sort((a, b) => a.at.localeCompare(b.at)),
     // Items that left or came back without a sale.
     adjustments: list(raw.adjustments)
       .filter(a => !Number.isNaN(Date.parse(a.at)) && Number.isInteger(a.items) && a.items !== 0)
-      .map(a => ({ id: text(a.id) || newId(), at: new Date(a.at).toISOString(), items: a.items, reason: text(a.reason), variant: text(a.variant) })),
+      .map(a => ({ id: text(a.id) || newId(), at: new Date(a.at).toISOString(), items: a.items, reason: text(a.reason), variant: text(a.variant), fair: text(a.fair) })),
     createdAt: text(raw.createdAt),
     updatedAt: text(raw.updatedAt),
   };
 }
 
 const isAngle = view => [view?.eye, view?.target].every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
+
+/* A fair. Dates are like 2026-12-30; endDate is '' for a fair of one day.
+   channel: the place in the settings whose selling fees count.
+   pack: how many of each product (and variant) to bring. Money made is not
+   stored here: it is added up from the sales that carry the id of the fair. */
+function normalizeFairs(raw) {
+  if (!Array.isArray(raw?.fairs)) throw new Error('not a list of fairs');
+  const text = value => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const day = value => (/^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : '');
+  return raw.fairs.filter(f => f && day(f.date)).map(f => {
+    const seen = new Set();
+    return {
+      id: text(f.id) || newId(), name: text(f.name).trim() || 'Fair', date: f.date, endDate: day(f.endDate) > f.date ? f.endDate : '', channel: text(f.channel),
+      boothFee: toNumber(f.boothFee) ?? 0, otherCosts: toNumber(f.otherCosts) ?? 0, hours: toNumber(f.hours) ?? 0, closed: Boolean(f.closed),
+      pack: (Array.isArray(f.pack) ? f.pack : []).map(r => ({ product: text(r?.product), variant: text(r?.variant), qty: Math.floor(toNumber(r?.qty) ?? 0), packed: Boolean(r?.packed) }))
+        .filter(r => r.product && r.qty > 0 && !seen.has(`${r.product} ${r.variant}`) && seen.add(`${r.product} ${r.variant}`)),
+    };
+  });
+}
 
 /* "https://paypal.me/MyShop", "paypal.com/paypalme/MyShop" or "@MyShop" ->
    "MyShop". '' for an empty box, null when it cannot be a PayPal.Me name. */
