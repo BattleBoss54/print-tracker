@@ -32,6 +32,7 @@ const DEFAULT_SETTINGS = {
   currency: '$',
   electricityPerHour: null,
   guide: null, // the welcome guide, see guide.js
+  clothing: true, // show the Clothing area
   // Where things are sold. Fees start at 0: they differ and change too often.
   channels: ['Craft fair', 'Online', 'Wholesale'].map(name => ({ name, percent: 0, fixed: 0 })),
 };
@@ -42,10 +43,14 @@ const Library = {
   settings: structuredClone(DEFAULT_SETTINGS),
   fairs: [],          // see normalizeFairs()
   rolls: { low: 200, stock: [] }, // see rolls.js
+  blanks: { low: 3, stock: [] },  // see clothes.js
+  orders: [],         // see orders.js
   // Files that hold one list. waiting: changes that are not on disk yet.
   _lists: {
     fairs: { file: FAIRS_FILE, waiting: 0, saving: null, empty: () => [], wrap: fairs => ({ fairs }), normalize: raw => normalizeFairs(raw) },
     rolls: { file: 'rolls.json', waiting: 0, saving: null, empty: () => ({ low: 200, stock: [] }), wrap: rolls => rolls, normalize: raw => normalizeRolls(raw) },
+    blanks: { file: 'blanks.json', waiting: 0, saving: null, empty: () => ({ low: 3, stock: [] }), wrap: blanks => blanks, normalize: raw => normalizeBlanks(raw) },
+    orders: { file: 'orders.json', waiting: 0, saving: null, empty: () => [], wrap: orders => ({ orders }), normalize: raw => normalizeOrders(raw) },
   },
   problems: [],       // folders that could not be read
   onChange: () => {}, // app.js sets this: called when a product was saved
@@ -251,8 +256,9 @@ const Library = {
   /* ---------- Finished items ---------- */
 
   addDone(product, qty = 1, when = new Date(), variant = '') {
-    // `used`: filament for one item, for the rolls. See rolls.js.
-    const entry = { id: newId(), at: when.toISOString(), qty, variant, used: Rolls.use(product.data, variant) };
+    // `used`: filament for one item, for the rolls. See rolls.js. `blank`: the
+    // shirt it was made on, see clothes.js.
+    const entry = { id: newId(), at: when.toISOString(), qty, variant, used: Rolls.use(product.data, variant), blank: Blanks.of(product.data, variant) };
     return this.change(product, data => {
       data.history.push({ ...entry });
       data.history.sort((a, b) => a.at.localeCompare(b.at));
@@ -299,6 +305,8 @@ const Library = {
   changeFairs(edit) { return this._changeList('fairs', edit); },
   /* The same for the filament rolls. `edit` gets { low, stock }. */
   changeRolls(edit) { return this._changeList('rolls', edit); },
+  changeBlanks(edit) { return this._changeList('blanks', edit); },
+  changeOrders(edit) { return this._changeList('orders', edit); },
 
   _changeList(name, edit) {
     const list = this._lists[name];
@@ -432,7 +440,7 @@ const Library = {
   },
 
   async importProduct({ data, files }, keepHistory) {
-    const product = await this.create(keepHistory ? { ...data, history: data.history.map(h => ({ ...h, used: {} })) } : // made with someone else's rolls
+    const product = await this.create(keepHistory ? { ...data, history: data.history.map(h => ({ ...h, used: {}, blank: null })) } : // made with someone else's rolls
       { ...data, history: [], sales: [], adjustments: [] });
     await this.saveFiles(product, files);
     return product;
@@ -459,6 +467,7 @@ function normalizeProduct(raw) {
     name: text(raw.name).trim() || 'Unnamed product',
     notes: text(raw.notes),
     example: raw.example === true, // one of the toys from examples.js
+    clothing: normalizeClothing(raw.clothing), // null for a 3D print, see clothes.js
     print: {
       printer: text(print.printer),
       layerHeight: text(print.layerHeight),
@@ -493,12 +502,12 @@ function normalizeProduct(raw) {
     }])),
     history: list(raw.history)
       .filter(h => !Number.isNaN(Date.parse(h.at)) && Math.floor(h.qty) > 0)
-      .map(h => ({ id: text(h.id) || newId(), at: new Date(h.at).toISOString(), qty: Math.floor(h.qty), variant: text(h.variant), used: gramsPerFilament(h.used) }))
+      .map(h => ({ id: text(h.id) || newId(), at: new Date(h.at).toISOString(), qty: Math.floor(h.qty), variant: text(h.variant), used: gramsPerFilament(h.used), blank: h.blank && text(h.blank.id) ? { id: text(h.blank.id), size: text(h.blank.size) } : null }))
       .sort((a, b) => a.at.localeCompare(b.at)),
     // Colours or versions that are counted and sold separately. filamentId: when
     // this colour is printed in another filament than the first line. A variant ''
-    // in the lists below means: not said which one.
-    variants: list(raw.variants).map((v, i) => ({ id: text(v.id) || `variant-${i + 1}`, name: text(v.name).trim(), hex: /^#[0-9a-f]{6}$/i.test(v.hex) ? v.hex : '', filamentId: text(v.filamentId) })).filter(v => v.name),
+    // in the lists below means: not said which one. blank, size: only for clothing.
+    variants: list(raw.variants).map((v, i) => ({ id: text(v.id) || `variant-${i + 1}`, name: text(v.name).trim(), hex: /^#[0-9a-f]{6}$/i.test(v.hex) ? v.hex : '', filamentId: text(v.filamentId), ...(raw.clothing ? { blank: text(v.blank), size: text(v.size) } : {}) })).filter(v => v.name),
     // One line per product in a sale. price is for one pack (or one item);
     // fee and cost are for the whole line and stay as they were on that day.
     // cost: null = the cost was not known.
@@ -566,6 +575,7 @@ function normalizeSettings(raw) {
     currency: String(raw.currency ?? '$').slice(0, 5) || '$',
     electricityPerHour: toNumber(raw.electricityPerHour),
     guide: typeof raw.guide === 'boolean' ? raw.guide : null,
+    clothing: raw.clothing !== false,
     channels: normalizeChannels(raw.channels),
     paypal: {
       name: payPalName(raw.paypal?.name) ?? '', code: /^[a-z]{3}$/i.test(raw.paypal?.code) ? raw.paypal.code.toUpperCase() : '',

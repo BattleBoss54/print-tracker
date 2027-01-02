@@ -34,10 +34,12 @@ WHAT IS IN THE LIBRARY
   Library/settings.json              electricity, currency
   Library/fairs.json                 fairs, their costs and packing lists
   Library/rolls.json                 filament rolls you have
+  Library/blanks.json                blank shirts: price, sizes, how many you have
+  Library/orders.json                custom orders, with your customers' names
   Library/filaments.json             filament catalogue with prices and weights
   Library/<product>/product.json     details, extra materials, history, sales
   Library/<product>/*.stl .3mf .step the 3D files
-  Library/<product>/thumbnail.png    picture made by the app
+  Library/<product>/thumbnail.png    picture made by the app, or the design of a shirt
   Renaming a product in the app does not rename its folder.
 
 FILAMENT CATALOGUE
@@ -66,6 +68,8 @@ THE CODE
   js/sales.js      stock, the Sell screen, cards, PayPal codes and the Sales screen
   js/fairs.js      craft fairs: packing list, results, counting what came home
   js/rolls.js      filament rolls: how much is left, low warnings, weighing
+  js/clothes.js    clothing: designs, sizes, blank shirts, drawn shirts
+  js/orders.js     custom orders, from asked to handed over
   js/guide.js      welcome guide: the steps for a new user
   js/examples.js   three toys to try the app with
   js/qrcode.js     makes QR codes (by Kazuhiko Arase, MIT licence)

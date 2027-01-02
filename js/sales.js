@@ -13,7 +13,7 @@ const salesState = { period: 'month' };
 const PERIODS = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['all', 'All time']];
 const REASONS = ['Given away', 'Broken or lost', 'Kept for display'];
 
-const variantName = (data, id) => (id ? data.variants.find(v => v.id === id)?.name ?? 'Removed colour' : '');
+const variantName = (data, id) => (id ? data.variants.find(v => v.id === id)?.name ?? (data.clothing ? 'Removed size' : 'Removed colour') : '');
 const optionOf = key => PRICE_OPTIONS.find(o => o.key === key) ?? { key, label: 'Other' };
 const packSize = (data, option) => data.prices[option]?.qty ?? 1;
 
@@ -25,7 +25,8 @@ async function askVariant(product, title) {
   // At a fair, what counts is what is left on the table.
   const fair = current.name === 'sell' && Fairs.get(sellState.fair);
   const atFair = fair && Fairs.left(fair, product.id) !== null;
-  const note = v => (atFair ? `${Fairs.left(fair, product.id, v.id)} left here` : `${stock.get(v.id) ?? 0} in stock`);
+  const note = v => (product.data.clothing && current.name !== 'sell' ? blanksLeft(product.data, v.id) : atFair ? `${Fairs.left(fair, product.id, v.id)} left here` : `${stock.get(v.id) ?? 0} in stock`);
+  if (product.data.clothing) return askSize(product, title.replace('colour', 'one'), note);
   const { value } = await ask({
     title, body: `<p class="muted">${esc(product.data.name)}</p>`,
     buttons: [{ label: 'Cancel', value: false }, ...variants.map(v => ({ label: `${v.name} (${note(v)})`, value: v.id, kind: 'big' }))],
@@ -33,7 +34,13 @@ async function askVariant(product, title) {
   return value || null;
 }
 
-const variantSelect = product => (product.data.variants.length ? `<label>Colour<select name="variant">
+const blanksLeft = (data, variant) => {
+  const blank = Blanks.of(data, variant);
+  const left = blank ? Blanks.left(blank.id, blank.size) : null;
+  return left === null ? '' : `${left} blank${left === 1 ? '' : 's'}`;
+};
+
+const variantSelect = product => (product.data.variants.length ? `<label>${product.data.clothing ? 'Shirt and size' : 'Colour'}<select name="variant">
   ${product.data.variants.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('')}<option value="">Not set</option></select></label>` : '');
 
 /* ==================== Screens ==================== */
@@ -47,8 +54,9 @@ Object.assign(Views, {
     return `
       <div class="panel-head stock-head"><h2>Stock</h2>
         <span><button class="btn small" data-act="adjustStock">Correct stock…</button></span></div>
+      ${product.data.clothing && product.data.variants.length ? this.sizeTable(product, stock) : ''}
       <table class="rows costs">
-        ${stock.byVariant.map(v => `<tr><th>${v.id ? swatch([v.hex]) : swatch([])}${esc(v.name)} <small>${v.made} made, ${v.sold} sold</small></th>
+        ${stock.byVariant.filter(v => !product.data.clothing || !v.id).map(v => `<tr><th>${v.id ? swatch([v.hex]) : swatch([])}${esc(v.name)} <small>${v.made} made, ${v.sold} sold</small></th>
           <td class="${v.onHand < 0 ? 'loss' : ''}">${v.onHand}</td></tr>`).join('')}
         <tr class="sum"><th>In stock <small>${stock.made} made, ${stock.sold} sold${stock.other ? `, ${stock.other > 0 ? '+' : '−'}${Math.abs(stock.other)} corrected` : ''}</small></th>
           <td class="${stock.onHand < 0 ? 'loss' : ''}">${stock.onHand}</td></tr>
@@ -82,24 +90,26 @@ Object.assign(Views, {
   },
 
   sellGrid() {
-    if (!Library.products.length) return '<div class="empty"><h2>Nothing to sell yet</h2><p>Add a product first.</p></div>';
+    if (!Library.products.some(p => !p.data.clothing?.oneOff)) return '<div class="empty"><h2>Nothing to sell yet</h2><p>Add a product first.</p></div>';
     const words = sellState.search.toLowerCase().split(/\s+/).filter(Boolean);
     const fair = Fairs.get(sellState.fair);
-    const left = new Map(Library.products.map(p => [p, fair ? Fairs.left(fair, p.id) : null]));
+    const products = Library.products.filter(p => !p.data.clothing?.oneOff);
+    const left = new Map(products.map(p => [p, fair ? Fairs.left(fair, p.id) : null]));
     // At a fair only the packing list is shown. Searching looks everywhere.
     const hidden = fair && !sellState.all && !words.length ? [...left.values()].filter(n => n === null).length : 0;
     const short = hidden && hidden < left.size;
-    return (Library.products
+    return (products
       .filter(p => !short || left.get(p) !== null)
       .filter(p => words.every(w => [p.data.name, ...p.data.variants.map(v => v.name)].join(' ').toLowerCase().includes(w)))
       .sort((a, b) => a.data.name.localeCompare(b.data.name, undefined, { numeric: true }))
       .map(p => {
         const priced = PRICE_OPTIONS.filter(o => p.data.prices[o.key].price !== null);
-        const { onHand } = Costs.stock(p.data);
+        const kept = Orders.kept(p.id);
+        const onHand = Costs.stock(p.data).onHand - kept;
         return `<article class="sell-card" data-id="${esc(p.id)}">
           ${this.thumb(p)}
           <h2>${esc(p.data.name)}</h2>
-          ${left.get(p) === null ? `<p class="muted ${onHand < 1 ? 'loss' : ''}">${onHand} in stock</p>` : `<p class="muted ${left.get(p) < 1 ? 'loss' : ''}"><strong>${left.get(p)}</strong> left here</p>`}
+          ${left.get(p) === null ? `<p class="muted ${onHand < 1 ? 'loss' : ''}">${onHand} in stock${kept ? `, ${kept} kept for orders` : ''}</p>` : `<p class="muted ${left.get(p) < 1 ? 'loss' : ''}"><strong>${left.get(p)}</strong> left here</p>`}
           <div class="sell-buttons">
             ${priced.map(o => `<button class="btn primary big" data-act="sellAdd" data-option="${o.key}">
               <span>${esc(this.priceLabel({ ...o, qty: p.data.prices[o.key].qty }))}</span><strong>${money(p.data.prices[o.key].price)}</strong></button>`).join('')
@@ -191,6 +201,15 @@ Object.assign(Views, {
 
 /* ==================== Sums for the sale in hand ==================== */
 
+/* Gives every line its part of the fee, by how much it brings in. */
+function spreadFee(lines, income, fee) {
+  let left = fee; // the last line takes what is left, so that the cents add up
+  for (const l of lines) {
+    l.fee = income ? cents(l === lines.at(-1) ? left : (fee * l.qty * l.price) / income) : 0;
+    left -= l.fee;
+  }
+}
+
 /* Adds names, stock, fees and cost to the lines of the cart. `payment`:
    { label, percent, fixed } when it is paid by card or PayPal, for its fee. The
    fee per sale is spread over the lines by how much each one brings in. */
@@ -199,15 +218,13 @@ function cartTotals(payment = null) {
   const lines = cart.map(l => ({ ...l, data: Library.get(l.product)?.data })).filter(l => l.data);
   const income = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
   const fee = income ? cents((income * (channel.percent + (payment?.percent ?? 0))) / 100 + channel.fixed + (payment?.fixed ?? 0)) : 0;
-  let feeLeft = fee; // the last line takes what is left, so that the cents add up
+  spreadFee(lines, income, fee);
   let cost = 0;
   let unknown = false;
   for (const l of lines) {
     l.name = l.data.name;
     l.items = l.qty * packSize(l.data, l.option);
-    l.fee = income ? cents(l === lines.at(-1) ? feeLeft : (fee * l.qty * l.price) / income) : 0;
-    feeLeft -= l.fee;
-    const { perItem } = Costs.perItem(l.data, Library.settings);
+    const { perItem } = Costs.perItem(l.data, Library.settings, l.variant || undefined);
     l.cost = perItem === null ? null : perItem * l.items;
     if (l.cost === null) unknown = true; else cost += l.cost;
     // Everything of this product and colour in the cart counts together.
@@ -216,7 +233,7 @@ function cartTotals(payment = null) {
     const fair = Fairs.get(sellState.fair);
     const left = fair ? Fairs.left(fair, l.product, l.data.variants.length ? l.variant : null) : null;
     l.atFair = left !== null;
-    l.onHand = l.atFair ? left : l.variant ? stock.byVariant.find(v => v.id === l.variant)?.onHand ?? 0 : stock.onHand;
+    l.onHand = l.atFair ? left : l.variant ? (stock.byVariant.find(v => v.id === l.variant)?.onHand ?? 0) - Orders.kept(l.product, l.variant) : stock.onHand - Orders.kept(l.product);
     l.short = wanted > l.onHand;
   }
   return { lines, income, fee, cost, unknown, profit: income - fee - cost };
@@ -327,6 +344,18 @@ async function payPalSign(paypal) {
   return new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('The sign could not be made.'))), 'image/png'));
 }
 
+/* Show the code for an amount. True when the seller says that it is paid. */
+async function askPayPal(paypal, amount) {
+  const { value } = await ask({
+    title: `Scan to pay ${formatMoney(amount, Library.settings.currency)}`,
+    body: `<div class="qr">${qrSvg(payPalLink(paypal, amount))}</div>
+      <p class="qr-name">PayPal: <strong>${esc(paypal.name)}</strong></p>
+      <p class="muted">Check in your PayPal app that the money has arrived. This program cannot see it.</p>`,
+    buttons: [{ label: 'Back', value: false }, { label: 'Paid, record sale', value: true, kind: 'primary big' }],
+  });
+  return Boolean(value);
+}
+
 /* ==================== Buttons ==================== */
 
 const cartLine = button => cart.find(l => l.id === button.closest('[data-line]').dataset.line);
@@ -338,7 +367,7 @@ const salesActions = {
     if (variant === null) return;
     const same = cart.find(l => l.product === product.id && l.option === option && l.variant === variant);
     if (same) same.qty++;
-    else cart.push({ id: newId(), product: product.id, option, variant, qty: 1, price: product.data.prices[option].price ?? 0 });
+    else cart.push({ id: newId(), product: product.id, option, variant, qty: 1, price: (product.data.prices[option].price ?? 0) + Clothes.extra(product.data, variant) });
     drawCart();
   },
   cartMore: (product, button) => { cartLine(button).qty++; drawCart(); },
@@ -373,16 +402,7 @@ const salesActions = {
   },
   showPayPal: async () => {
     const paypal = { ...Library.settings.paypal, label: 'PayPal' };
-    const t = cartTotals(paypal);
-    const total = formatMoney(t.income, Library.settings.currency);
-    const { value } = await ask({
-      title: `Scan to pay ${total}`,
-      body: `<div class="qr">${qrSvg(payPalLink(paypal, t.income))}</div>
-        <p class="qr-name">PayPal: <strong>${esc(paypal.name)}</strong></p>
-        <p class="muted">Check in your PayPal app that the money has arrived. This program cannot see it.</p>`,
-      buttons: [{ label: 'Back', value: false }, { label: 'Paid, record sale', value: true, kind: 'primary big' }],
-    });
-    if (value) await recordSale(paypal);
+    if (await askPayPal(paypal, cartTotals(paypal).income)) await recordSale(paypal);
   },
   paypalSign: async () => {
     const saved = Library.settings.paypal;
@@ -395,6 +415,8 @@ const salesActions = {
       buttons: [{ label: 'Keep it', value: false }, { label: 'Undo sale', value: true, kind: 'danger' }] });
     if (!value) return;
     await Library.removeSale(button.dataset.sale);
+    const order = await Orders.saleUndone(button.dataset.sale);
+    if (order) { drawOrderCount(); toast(`The order of ${order.customer} is open again`); }
     if (current.name === 'sales') view.innerHTML = Views.sales();
   },
   salesCsv: () => {

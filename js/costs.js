@@ -18,8 +18,10 @@ const Costs = {
        the manual override, if filled in, replaces `calculated` = material
        material + electricity              = perItem
      `perItem` is null when any filament price is missing, so the app never
-     shows a cost that is quietly too low. */
-  perItem(data, settings) {
+     shows a cost that is quietly too low. Clothing has sums of its own, and
+     a cost for every size: say which `variant`, or get the average. */
+  perItem(data, settings, variant) {
+    if (data.clothing) return Clothes.perItem(data, variant);
     const filaments = data.filaments.map(f => {
       const entry = Catalog.find(f);
       const perGram = Catalog.perGram(entry); // spool price / spool weight
@@ -68,7 +70,7 @@ const Costs = {
       const other = mine(data.adjustments).reduce((sum, a) => sum + a.items, 0);
       return { made, sold, other, onHand: made - sold + other };
     };
-    const rows = [...data.variants, { id: '', name: 'Colour not set', hex: '' }].map(v => ({ ...v, ...count(v.id) }));
+    const rows = [...data.variants, { id: '', name: data.clothing ? 'Size not set' : 'Colour not set', hex: '' }].map(v => ({ ...v, ...count(v.id) }));
     return { ...count(null), byVariant: data.variants.length ? rows.filter(r => r.id || r.made || r.sold || r.other) : [] };
   },
 
@@ -96,7 +98,7 @@ const Costs = {
     return {
       cost, done,
       grams: this.gramsPerItem(data) * done.all,
-      totalCost: times(cost.perItem),
+      totalCost: data.clothing ? Clothes.totalCost(data, settings) : times(cost.perItem),
       stock: this.stock(data),
       sales: this.salesTotals(data.sales),
     };
@@ -112,7 +114,7 @@ const Costs = {
       total.week += s.done.week;
       total.month += s.done.month;
       total.grams += s.grams;
-      total.minutes += product.data.minutesPerItem * s.done.all;
+      if (!product.data.clothing) total.minutes += product.data.minutesPerItem * s.done.all;
       if (s.totalCost === null) { if (s.done.all) total.unpriced.push(product); } else total.cost += s.totalCost;
       total.onHand += s.stock.onHand;
       for (const f of product.data.filaments) {
@@ -141,7 +143,7 @@ const Costs = {
       ['Last made', (p) => (p.data.history.length ? toLocalInput(new Date(p.data.history.at(-1).at)).replace('T', ' ') : '')],
       ['Filament per item (g)', (p) => +this.gramsPerItem(p.data).toFixed(2)],
       ['Filament total (g)', (p, s) => +s.grams.toFixed(2)],
-      ['Print time per item (min)', (p) => p.data.minutesPerItem],
+      ['Time per item (min)', (p) => p.data.minutesPerItem],
       ['Filament cost per item', (p, s) => money(s.cost.filament)],
       ['Other materials per item', (p, s) => money(s.cost.other)],
       ['Material cost override', (p) => money(p.data.materialCostOverride)],
@@ -158,6 +160,9 @@ const Costs = {
       ['Sales income', (p, s) => money(s.sales.income)],
       ['Selling fees', (p, s) => money(s.sales.fees)],
       ['Profit from sales', (p, s) => money(s.sales.profit)],
+      ['Kind', (p) => (p.data.clothing ? 'Clothing' : '3D print')],
+      ['Blank shirt per item', (p, s) => (p.data.clothing ? money(s.cost.shirt) : '')],
+      ['Prints on it per item', (p, s) => (p.data.clothing ? money(s.cost.prints) : '')],
     ];
     const rows = [columns.map(([title]) => title)];
     for (const p of products) {

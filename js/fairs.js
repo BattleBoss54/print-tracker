@@ -52,7 +52,7 @@ const Fairs = {
       const sold = data.sales.filter(mine).reduce((sum, s) => sum + s.items, 0);
       const corrected = data.adjustments.filter(mine).reduce((sum, a) => sum + a.items, 0);
       const stock = Costs.stock(data);
-      const onHand = row.variant ? stock.byVariant.find(v => v.id === row.variant)?.onHand ?? 0 : stock.onHand;
+      const onHand = (row.variant ? stock.byVariant.find(v => v.id === row.variant)?.onHand ?? 0 : stock.onHand) - Orders.kept(row.product, row.variant || null);
       const left = Math.max(0, row.qty - sold + corrected);
       return { ...row, product, sold, onHand, left, hex: data.variants.find(v => v.id === row.variant)?.hex ?? '',
         name: data.name, colour: variantName(data, row.variant), short: Math.max(0, left - onHand) };
@@ -168,9 +168,13 @@ Object.assign(Views, {
     const short = add(() => 1);
     const minutes = add(d => d.minutesPerItem);
     const missing = Rolls.missingFor(rows.filter(r => r.short).map(r => [r.product.data, r.short]));
+    const grams = add(d => Costs.gramsPerItem(d));
+    const blanks = Blanks.missingFor(rows.map(r => [r.product.data, r.variant, r.short]));
+    const shirts = rows.some(r => r.short && r.product.data.clothing);
     return `${items} items. ${rows.filter(r => r.packed).length} of ${rows.length} packed.` + (short
-      ? ` Still to make: ${[`${short} item${short === 1 ? '' : 's'}`, minutes ? `about ${formatMinutes(minutes)} of printing` : '', `${formatGrams(add(d => Costs.gramsPerItem(d)))} of filament`].filter(Boolean).join(', ')}.` : '')
-      + (missing.length ? ` Not enough filament on your rolls: ${missing.map(m => `${formatGrams(m.grams)} more ${Rolls.name(m.entry)}`).join(', ')}.` : '');
+      ? ` Still to make: ${[`${short} item${short === 1 ? '' : 's'}`, minutes ? `about ${formatMinutes(minutes)} of ${shirts ? 'work' : 'printing'}` : '', grams || !shirts ? `${formatGrams(grams)} of filament` : ''].filter(Boolean).join(', ')}.` : '')
+      + (missing.length ? ` Not enough filament on your rolls: ${missing.map(m => `${formatGrams(m.grams)} more ${Rolls.name(m.entry)}`).join(', ')}.` : '')
+      + (blanks.length ? ` Not enough blanks: ${Blanks.shortText(blanks)}.` : '');
   },
 
   /* The bar on the Sell screen while selling at a fair. */
@@ -276,13 +280,13 @@ async function askFair(fair) {
 async function askPack(fair) {
   const before = Fairs.previous(fair);
   const soldBefore = before ? Fairs.lines(before) : [];
-  const lines = Library.products.toSorted((a, b) => a.data.name.localeCompare(b.data.name, undefined, { numeric: true })).flatMap(p => {
+  const lines = Library.products.filter(p => !p.data.clothing?.oneOff || fair.pack.some(r => r.product === p.id)).toSorted((a, b) => a.data.name.localeCompare(b.data.name, undefined, { numeric: true })).flatMap(p => {
     const stock = Costs.stock(p.data);
     const kinds = p.data.variants.length ? stock.byVariant : [{ id: '', name: '', onHand: stock.onHand }];
     // Something on the list whose colour is gone stays visible.
     const extra = fair.pack.filter(r => r.product === p.id && !kinds.some(k => k.id === r.variant)).map(r => ({ id: r.variant, name: variantName(p.data, r.variant), onHand: 0 }));
     return [...kinds, ...extra].map(k => ({
-      product: p.id, variant: k.id, name: p.data.name, colour: k.name, hex: k.hex, onHand: k.onHand,
+      product: p.id, variant: k.id, name: p.data.name, colour: k.name, hex: k.hex, onHand: k.onHand - Orders.kept(p.id, k.id || null),
       qty: fair.pack.find(r => r.product === p.id && r.variant === k.id)?.qty ?? 0,
       last: before?.pack.find(r => r.product === p.id && r.variant === k.id)?.qty ?? 0,
       sold: soldBefore.filter(s => s.product === p && s.variant === k.id).reduce((sum, s) => sum + s.items, 0),

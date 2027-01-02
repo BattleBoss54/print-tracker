@@ -58,13 +58,14 @@ const Views = {
   list(filter) {
     // Every type and every type + colour in use. The value is a filamentKey.
     const inUse = new Map();
+    const prints = Library.products.filter(p => !p.data.clothing); // clothing has its own screen
     for (const f of Library.products.flatMap(p => p.data.filaments).filter(f => f.type)) {
       inUse.set(filamentKey(f.type), `${f.type}, all colours`);
       if (f.color) inUse.set(filamentKey(f.type, f.color), filamentName(f));
     }
     const filaments = [...inUse].sort(([a], [b]) => a.localeCompare(b));
     const sorts = [['name', 'Name'], ['made', 'Most made'], ['cost', 'Highest cost'], ['cheap', 'Lowest cost']];
-    if (!Library.products.length) return this.problems() + this.welcome();
+    if (!prints.length && !Library.products.length) return this.problems() + this.welcome();
     return `
       ${this.problems()}
       ${this.guide()}
@@ -81,13 +82,14 @@ const Views = {
             ${sorts.map(([v, l]) => `<option value="${v}" ${v === filter.sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         </div>
       </div>
-      <div id="grid" class="grid">${this.grid(filter)}</div>`;
+      <div id="grid" class="grid">${prints.length ? this.grid(filter) : '<div class="empty"><h2>No 3D prints yet</h2><p>Your shirts are under <a href="#/clothes">Clothing</a>.</p></div>'}</div>`;
   },
 
   /* The cards that match the search, in the chosen order. */
   grid(filter) {
     const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = Library.products.filter(({ data }) => {
+      if (data.clothing) return false;
       const text = [data.name, data.notes, ...Object.values(data.print), ...data.filaments.flatMap(f => [f.part, f.type, f.color]), ...data.materials.map(m => m.name)].join(' ').toLowerCase();
       return words.every(w => text.includes(w)) && (!filter.filament
         || data.filaments.some(f => [filamentKey(f.type), filamentKey(f.type, f.color)].includes(filter.filament)));
@@ -109,6 +111,7 @@ const Views = {
 
   card(product) {
     const { data } = product;
+    if (data.clothing) return this.clothesCard(product);
     const s = Costs.summary(product, Library.settings);
     // The same filament used for two parts is named once.
     const filaments = [...new Map(data.filaments.map(f => [filamentKey(f.type, f.color), f])).values()];
@@ -136,7 +139,7 @@ const Views = {
 
   stockText: s => `<strong class="${s.stock.onHand < 0 ? 'loss' : ''}">${s.stock.onHand.toLocaleString()}</strong> in stock${s.sales.items ? `, ${s.sales.items.toLocaleString()} sold` : ''}`,
 
-  thumb: product => product.thumbUrl
+  thumb: product => product.data.clothing ? `<div class="thumb shirt-thumb">${Views.shirtPicture(product)}</div>` : product.thumbUrl
     ? `<div class="thumb" ${Views.tint(product.data)}><img src="${product.thumbUrl}" alt=""></div>`
     : `<div class="thumb none" ${Views.tint(product.data)}>${product.modelNames.length ? 'Preview not made yet' : 'No 3D file'}</div>`,
 
@@ -163,6 +166,7 @@ const Views = {
 
   detail(product) {
     const { data } = product;
+    if (data.clothing) return this.clothesDetail(product);
     const settingsRows = [
       ['Printer', data.print.printer],
       ['Layer height', data.print.layerHeight], ['Infill', data.print.infill], ['Supports', data.print.supports], ['Plate', data.print.plate],
@@ -225,6 +229,7 @@ const Views = {
   /* The part of the page that changes with every + and − click. */
   detailLive(product) {
     const { data } = product;
+    if (data.clothing) return this.clothesLive(product);
     const s = Costs.summary(product, Library.settings);
     const c = s.cost;
     const parts = data.materials.filter(m => m.name || m.costEach);
@@ -423,9 +428,9 @@ const Views = {
     const tile = (label, value, note = '') => `<div class="tile"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
     return `
       <div class="page-head"><h1>Dashboard</h1><button class="btn big" data-act="csv">Export CSV</button></div>
-      ${this.lowNotice()}
-      ${t.unpriced.length ? `<div class="notice warn">Total cost leaves out ${t.unpriced.length === 1 ? 'a product' : t.unpriced.length + ' products'} without a known filament price:
-        ${t.unpriced.map(p => esc(p.data.name)).join(', ')}. <a href="#/filaments">Set prices</a></div>` : ''}
+      ${this.ordersNotice()}${this.lowNotice()}${this.blanksNotice()}
+      ${t.unpriced.length ? `<div class="notice warn">Total cost leaves out ${t.unpriced.length === 1 ? 'a product' : t.unpriced.length + ' products'} without a known cost:
+        ${t.unpriced.map(p => `<a href="#/p/${encodeURIComponent(p.id)}">${esc(p.data.name)}</a>`).join(', ')}</div>` : ''}
       <div class="tiles">
         ${tile('Items made', t.items.toLocaleString(), `${Library.products.length} product${Library.products.length === 1 ? '' : 's'}`)}
         ${tile('Filament used', formatGrams(t.grams), t.minutes ? formatMinutes(t.minutes) + ' printing' : '')}
@@ -444,7 +449,7 @@ const Views = {
           <tbody>${rows.map(({ p, s }) => `<tr>
             <th><a href="#/p/${encodeURIComponent(p.id)}">${esc(p.data.name)}</a></th>
             <td>${s.done.all}</td><td>${s.done.today}</td><td>${s.done.week}</td><td>${s.done.month}</td>
-            <td>${formatGrams(s.grams)}</td><td>${money(s.cost.perItem)}</td><td>${money(s.totalCost)}</td>
+            <td>${p.data.clothing ? '–' : formatGrams(s.grams)}</td><td>${money(s.cost.perItem)}</td><td>${money(s.totalCost)}</td>
             <td>${s.stock.onHand}</td><td>${s.sales.items}</td><td>${s.sales.items > s.sales.unknown ? money(s.sales.profit) : '–'}</td></tr>`).join('')
             || '<tr><td colspan="11" class="muted">No products yet.</td></tr>'}</tbody>
         </table>
@@ -466,6 +471,7 @@ const Views = {
         <section class="panel two">
           <label>Electricity cost per printing hour (optional)<input name="electricity" type="number" min="0" step="any" value="${esc(s.electricityPerHour ?? '')}"></label>
           <label>Currency symbol<input name="currency" maxlength="5" value="${esc(s.currency)}"></label>
+          <label class="choice"><input type="checkbox" name="clothing" ${s.clothing ? 'checked' : ''}> Show the Clothing area</label>
         </section>
         <section class="panel">
           <h2>Where you sell</h2>

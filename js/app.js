@@ -1,7 +1,9 @@
 /* app.js: starts the app, switches screens and handles every button.
    Addresses: #/  #/new  #/p/<id>  #/edit/<id>  #/sell  #/fairs  #/fair/<id>
+   #/clothes  #/new-clothes  #/blanks  #/blank/<id>  #/orders  #/order/<id>
    #/sales  #/dashboard  #/rolls  #/roll/<id>  #/filaments  #/settings. The Sell and Sales screens are
-   in sales.js, fairs in fairs.js, filament rolls in rolls.js. */
+   in sales.js, fairs in fairs.js, filament rolls in rolls.js,
+   clothing in clothes.js, orders in orders.js. */
 'use strict';
 
 const view = $('#view');
@@ -35,10 +37,19 @@ function route() {
   const product = Library.get(next.id);
   if ((next.name === 'p' || next.name === 'edit') && !product) { location.hash = '#/'; return; }
   if (next.name === 'fair' && !Fairs.get(next.id)) { location.hash = '#/fairs'; return; }
+  const blank = next.name === 'blank' && Blanks.get(next.id);
+  if (next.name === 'blank' && !blank) { location.hash = '#/blanks'; return; }
+  if (next.name === 'order' && !Orders.get(next.id)) { location.hash = '#/orders'; return; }
   const roll = next.name === 'roll' && Library.rolls.stock.find(i => i.filamentId === next.id);
   if (next.name === 'roll' && !roll) { location.hash = '#/rolls'; return; }
 
-  if (next.name === 'p') { view.innerHTML = Views.detail(product); showModel(product); }
+  if (next.name === 'p') { view.innerHTML = Views.detail(product); if (!product.data.clothing) showModel(product); }
+  else if (next.name === 'new-clothes' || (next.name === 'edit' && product.data.clothing)) openClothesForm(product ?? null);
+  else if (next.name === 'clothes') view.innerHTML = Views.clothes();
+  else if (next.name === 'blanks') view.innerHTML = Views.blanks();
+  else if (blank) view.innerHTML = Views.blank(blank);
+  else if (next.name === 'orders') view.innerHTML = Views.orders();
+  else if (next.name === 'order') view.innerHTML = Views.order(Orders.get(next.id));
   else if (next.name === 'new') openForm(null);
   else if (next.name === 'edit') openForm(product);
   else if (next.name === 'dashboard') view.innerHTML = Views.dashboard();
@@ -57,9 +68,12 @@ function route() {
   else if (next.name === 'settings') { view.innerHTML = Views.settings(); form = { dirty: false }; }
   else view.innerHTML = Views.list(filter);
 
-  const tab = ['sell', 'fairs', 'sales', 'dashboard', 'filaments', 'settings'].includes(next.name) ? next.name : { fair: 'fairs', rolls: 'filaments', roll: 'filaments' }[next.name] ?? 'list';
+  const tab = ['sell', 'fairs', 'sales', 'dashboard', 'filaments', 'settings', 'clothes', 'orders'].includes(next.name) ? next.name
+    : { fair: 'fairs', rolls: 'filaments', roll: 'filaments', 'new-clothes': 'clothes', blanks: 'clothes', blank: 'clothes', order: 'orders' }[next.name] ?? (product?.data.clothing ? 'clothes' : 'list');
+  $('#nav [data-nav=clothes]').hidden = !Library.settings.clothing;
+  drawOrderCount();
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === tab));
-  document.title = (product || next.name === 'fair' ? (product?.data ?? Fairs.get(next.id)).name + ' · ' : '') + 'Layer List';
+  document.title = (product || next.name === 'fair' ? (product?.data ?? Fairs.get(next.id)).name + ' · ' : next.name === 'order' ? Orders.get(next.id).customer + ' · ' : '') + 'Layer List';
   window.scrollTo(0, 0);
   Guide.clear();
   Guide.update();
@@ -71,7 +85,7 @@ window.addEventListener('hashchange', route);
 function refreshProduct(product) {
   const focused = document.activeElement?.dataset?.act;
   const inCard = document.activeElement?.closest?.('[data-id]')?.dataset.id;
-  if (current.name === 'list') {
+  if (['list', 'clothes'].includes(current.name)) {
     const card = $$('.card').find(c => c.dataset.id === product.id);
     if (card) card.outerHTML = Views.card(product);
   } else if (current.name === 'p' && current.id === product.id) {
@@ -154,7 +168,7 @@ async function rereadLibrary() {
 
 // Coming back to this window: pick up what others changed in the meantime.
 document.addEventListener('visibilitychange', () => {
-  const quiet = ['list', 'fairs', 'rolls', 'roll', 'sales', 'dashboard', 'filaments'].includes(current.name) && !$('#dialog').open;
+  const quiet = ['list', 'clothes', 'blanks', 'blank', 'orders', 'order', 'fairs', 'rolls', 'roll', 'sales', 'dashboard', 'filaments'].includes(current.name) && !$('#dialog').open;
   if (!document.hidden && Library.root && quiet && Date.now() - lastRead > 60000) attempt(rereadLibrary);
 });
 
@@ -425,9 +439,11 @@ async function saveSettings() {
     electricityPerHour: $('[name=electricity]').value,
     channels: $$('#channelRows tr').map(row => ({ name: $('[data-c=name]', row).value, percent: $('[data-c=percent]', row).value, fixed: $('[data-c=fixed]', row).value })),
     paypal: Object.fromEntries(['Name', 'Code', 'Percent', 'Fixed'].map(k => [k.toLowerCase(), $(`[name=paypal${k}]`).value])),
+    clothing: $('[name=clothing]').checked,
     card: { on: $('[name=cardOn]').checked, percent: $('[name=cardPercent]').value, fixed: $('[name=cardFixed]').value, debitPercent: $('[name=cardDebitPercent]').value, debitFixed: $('[name=cardDebitFixed]').value },
   });
   view.innerHTML = Views.settings(); // shows what was really saved
+  $('#nav [data-nav=clothes]').hidden = !Library.settings.clothing;
   form.dirty = false;
   toast('Settings saved');
 }
@@ -519,6 +535,8 @@ const actions = {
   ...fairActions,
   ...rollActions,
   ...guideActions,
+  ...clothesActions,
+  ...orderActions,
   choose: () => chooseLibrary(),
   reopen: () => reopenLibrary(),
   new: () => { location.hash = '#/new'; },
@@ -539,6 +557,8 @@ const actions = {
     });
   },
   minus: async product => {
+    const last = product.data.history.at(-1);
+    if (product.data.clothing && last?.variant) toast(`Took back ${variantName(product.data, last.variant)}`);
     const saved = Library.removeLastDone(product);
     refreshProduct(product);
     bump(product);
@@ -551,6 +571,18 @@ const actions = {
   },
   logMany: async product => {
     const now = toLocalInput(new Date());
+    if (product.data.clothing && product.data.variants.length) {
+      const groups = Clothes.groups(product.data);
+      const list = await askSizes({ title: 'Log several items', intro: `<p class="muted">${esc(product.data.name)}</p>`, groups, button: 'Add to history',
+        note: (g, s) => blanksLeft(product.data, g.variants.find(v => v.size === s).id),
+        after: `<label>Finished at<input type="datetime-local" name="when" value="${now}" required></label>` });
+      if (!list) return;
+      const typed = list.answers.get('when');
+      const at = typed === now ? new Date() : new Date(typed);
+      if (Number.isNaN(at.getTime()) || !list.some(l => l.qty)) throw new Error('Fill in a number of 1 or more and a date.');
+      await Rolls.watch(() => Promise.all(list.filter(l => l.qty).map(l => Library.addDone(product, l.qty, at, product.data.variants.find(v => v.blank === l.blank && v.size === l.size).id))));
+      return;
+    }
     const { value, form: answers } = await ask({
       title: 'Log several items',
       body: `<label>How many?<input type="number" name="qty" min="1" step="1" value="10" required></label>
@@ -569,16 +601,19 @@ const actions = {
   edit: product => { location.hash = '#/edit/' + encodeURIComponent(product.id); },
   export: async product => downloadBlob(await Library.exportZip(product), product.folder + '.zip'),
   delete: async product => {
+    const waiting = Orders.active().filter(o => o.lines.some(l => l.product === product.id));
     const { value } = await ask({
       title: `Delete "${product.data.name}"?`,
-      body: '<p>This removes its folder from the Library, with the 3D files, the history and its sales. The app cannot undo this.</p>',
+      body: `${waiting.length ? `<p class="loss">It is on the order of ${waiting.map(o => esc(o.customer)).join(', ')}.</p>` : ''}<p>This removes its folder from the Library, with ${product.data.clothing ? 'the picture' : 'the 3D files'}, the history and its sales. The app cannot undo this.</p>`,
       buttons: [{ label: 'Keep it', value: false }, { label: 'Delete product', value: true, kind: 'danger' }],
     });
     if (!value) return;
+    const home = product.data.clothing ? '#/clothes' : '#/';
     await Rolls.bookBeforeDelete(product);
+    await Blanks.bookBeforeDelete(product);
     await Library.deleteProduct(product);
     toast('Deleted ' + product.data.name);
-    location.hash = '#/';
+    location.hash = home;
   },
   resetView: () => viewer?.reset(),
   brush: (product, button) => {
@@ -599,7 +634,7 @@ const actions = {
     toast('Thumbnail updated');
   },
 
-  cancelForm: () => { location.hash = form.product ? '#/p/' + encodeURIComponent(form.product.id) : '#/'; },
+  cancelForm: () => { location.hash = form.product ? '#/p/' + encodeURIComponent(form.product.id) : form.clothes ? '#/clothes' : '#/'; },
   addFilamentLine: () => {
     $('#filamentLines').insertAdjacentHTML('beforeend', Views.filamentLine());
     $('#filamentLines tr:last-child input').focus();
@@ -617,7 +652,7 @@ const actions = {
     $('#materialRows').insertAdjacentHTML('beforeend', Views.materialRow());
     $('#materialRows tr:last-child input').focus();
   },
-  removeMaterial: (product, button) => { button.closest('tr').remove(); form.dirty = true; updateForm(); },
+  removeMaterial: (product, button) => { button.closest('tr').remove(); form.dirty = true; if (form.clothes) updateClothesForm(); else updateForm(); },
   removeModel: (product, button) => {
     const { name } = button.dataset;
     if (form.files.some(f => f.name === name)) form.files = form.files.filter(f => f.name !== name);
@@ -642,6 +677,7 @@ view.addEventListener('click', event => {
 view.addEventListener('submit', event => {
   event.preventDefault();
   if (event.target.id === 'productForm') attempt(saveProduct);
+  if (event.target.id === 'clothesForm') attempt(saveClothes);
   if (event.target.id === 'settingsForm') attempt(saveSettings);
 });
 
@@ -655,10 +691,10 @@ view.addEventListener('input', event => {
   // Typing in the filament box is a search, not a change; `isTrusted` is false
   // for the event that the picker sends after a choice.
   else if (event.target.matches('[data-pick]') && event.isTrusted) { Picker.open(event.target); Picker.draw(value); }
-  else if (salesInput(event.target) || fairInput(event.target)) { /* handled in sales.js and fairs.js */ }
+  else if (salesInput(event.target) || fairInput(event.target) || clothesInput(event.target)) { /* handled in sales.js, fairs.js and clothes.js */ }
   else if (id === 'modelSelect') showModel(Library.get(current.id), value);
   else if (id === 'modelInput') { attachModels(event.target.files); event.target.value = ''; }
-  else if (form) { form.dirty = true; if ($('#productForm')) updateForm(); }
+  else if (form) { form.dirty = true; if ($('#productForm')) updateForm(); if (form.clothes) updateClothesForm(); }
 });
 
 /* Drag and drop of 3D files onto the form. */
@@ -666,6 +702,7 @@ for (const type of ['dragover', 'drop']) {
   document.addEventListener(type, event => {
     event.preventDefault(); // otherwise the browser would open the file
     if (type === 'drop' && $('#productForm') && event.dataTransfer.files.length) attachModels(event.dataTransfer.files);
+    if (type === 'drop' && form?.clothes && event.dataTransfer.files.length) attempt(() => choosePicture(event.dataTransfer.files[0]));
   });
 }
 

@@ -15,7 +15,7 @@ const editFirst = isMissing => () => {
   const product = ownProducts().find(isMissing) ?? ownProducts()[0];
   return product ? `#/edit/${encodeURIComponent(product.id)}` : '#/new';
 };
-const hasFilament = p => p.data.filaments.some(f => f.type && f.grams > 0);
+const hasFilament = p => p.data.filaments.some(f => f.type && f.grams > 0) || Boolean(p.data.clothing && p.data.variants.length);
 const hasPrice = p => Object.values(p.data.prices).some(o => o.price !== null);
 
 const GUIDE_STEPS = [
@@ -29,7 +29,7 @@ const GUIDE_STEPS = [
     done: () => ownProducts().some(hasPrice),
     where: editFirst(p => !hasPrice(p)), point: '[name="price-retail"]', tip: 'What do you sell one for? Then press Save product.' },
   { title: 'Count your rolls', text: 'Fill in how much filament you have. You get a warning when a colour runs low.', button: 'Count my rolls',
-    done: () => Library.rolls.stock.length > 0,
+    done: () => Library.rolls.stock.length > 0 || Blanks.all().some(b => b.counted),
     where: () => '#/rolls', point: '[data-act=countRolls]', tip: 'Press this, and fill in only the filaments you want to track.' },
   { title: 'Finish one', text: 'Press + each time one comes off the printer. Your stock goes up, and your rolls go down.', button: 'Show me the +',
     done: () => ownProducts().some(p => p.data.history.length),
@@ -110,6 +110,7 @@ Object.assign(Views, {
     return `<div class="empty welcome">${this.heart()}<h1>What do you make?</h1>
       <p>Start with one product, or look around with three example toys first.</p>
       <div class="welcome-buttons"><button class="btn primary big" data-act="new">+ Add my first product</button>
+        ${Library.settings.clothing ? '<button class="btn big" data-act="newClothes">+ Add a shirt design</button>' : ''}
         <button class="btn big" data-act="addExamples">Try it with example toys</button></div>
       <p class="muted">Did someone send you a product? <button class="link" data-act="import">Import a .zip</button></p></div>`;
   },

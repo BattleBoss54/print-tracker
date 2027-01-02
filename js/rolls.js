@@ -118,11 +118,14 @@ const Rolls = {
     return used.length ? this.add(used.map(([item, grams]) => ({ entry: this.entry(item), grams: -grams, kind: 'gone', note: product.data.name }))) : Promise.resolve();
   },
 
-  /* Run something that uses filament, and say which rolls became low by it. */
+  /* Run something that uses filament, and say which rolls (or blank
+     shirts) became low by it. */
   async watch(action) {
     const before = new Set(this.all().filter(r => r.isLow).map(r => r.item.filamentId));
+    const blanksBefore = Blanks.lowNow();
     const result = await action();
     for (const r of this.all().filter(x => x.isLow && !before.has(x.item.filamentId))) toast(`${this.name(r.entry)} is running low: ${formatGrams(r.grams)} left`);
+    for (const [key, text] of Blanks.lowNow()) if (!blanksBefore.has(key)) toast(text);
     return result;
   },
 };
